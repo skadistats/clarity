@@ -6,7 +6,7 @@ import static skadistats.clarity.model.s2.S2FieldPath.MAX_DEPTH;
 
 public class S2LongFieldPathFormat {
 
-    private static final int[] BITS_PER_COMPONENT = { 11, 12, 11, 8, 7, 4, 4 };
+    private static final int[] BITS_PER_COMPONENT = { 10, 12, 11, 8, 8, 4, 4 };
 
     static {
         if (BITS_PER_COMPONENT.length != MAX_DEPTH) {

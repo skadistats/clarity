@@ -11,32 +11,43 @@ public class S2LongFieldPathTest {
 
     @Test
     public void maxIndexAtDepthAccountsForOffset() {
-        assertEquals(S2LongFieldPathFormat.maxIndexAtDepth(0), 2046);
+        assertEquals(S2LongFieldPathFormat.maxIndexAtDepth(0), 1022);
         assertEquals(S2LongFieldPathFormat.maxIndexAtDepth(1), 4095);
+        assertEquals(S2LongFieldPathFormat.maxIndexAtDepth(4), 255);
+    }
+
+    @Test
+    public void component4HoldsIndex128() {
+        var id = 0L;
+        for (var i = 0; i < 4; i++) {
+            id = S2LongFieldPathFormat.down(id);
+        }
+        id = S2LongFieldPathFormat.set(id, 4, 128);
+        assertEquals(S2LongFieldPathFormat.get(id, 4), 128);
     }
 
     @Test
     public void component0RoundTripsAtMax() {
-        var id = S2LongFieldPathFormat.set(0L, 0, 2046);
-        assertEquals(S2LongFieldPathFormat.get(id, 0), 2046);
+        var id = S2LongFieldPathFormat.set(0L, 0, 1022);
+        assertEquals(S2LongFieldPathFormat.get(id, 0), 1022);
         assertTrue(id > 0);
     }
 
     @Test
     public void component0RejectsOverflow() {
-        assertThrows(ClarityException.class, () -> S2LongFieldPathFormat.set(0L, 0, 2047));
+        assertThrows(ClarityException.class, () -> S2LongFieldPathFormat.set(0L, 0, 1023));
     }
 
     @Test
     public void upperBoundAtMaxIndexIsSentinel() {
-        var fp = new S2LongFieldPath(S2LongFieldPathFormat.set(0L, 0, 2046));
+        var fp = new S2LongFieldPath(S2LongFieldPathFormat.set(0L, 0, 1022));
         assertEquals(((S2LongFieldPath) fp.upperBoundForSubtreeAt(0)).id(), Long.MAX_VALUE);
     }
 
     @Test
     public void upperBoundBelowMaxIndexOrdersCorrectly() {
-        var below = new S2LongFieldPath(S2LongFieldPathFormat.set(0L, 0, 2045));
-        var max = new S2LongFieldPath(S2LongFieldPathFormat.set(0L, 0, 2046));
+        var below = new S2LongFieldPath(S2LongFieldPathFormat.set(0L, 0, 1021));
+        var max = new S2LongFieldPath(S2LongFieldPathFormat.set(0L, 0, 1022));
         assertTrue(below.compareTo(max) < 0);
         assertEquals(below.upperBoundForSubtreeAt(0), max);
     }
