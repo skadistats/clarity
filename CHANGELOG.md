@@ -1,5 +1,25 @@
 # Clarity Changelog
 
+## December 10, 2026: Version 5.0.2 released
+
+### Fixes
+
+* Current Dota replays failed with `field path component 4 cannot
+  hold the value 128 (max is 127)` (#357). The list of available
+  heroes per player now has 129 entries. Field path component 4 gets
+  8 bits instead of 7; the bit is taken from component 0, whose limit
+  drops from 2046 to 1022 (at most 254 seen across Dota, CS2 and
+  Deadlock replays).
+* Field path component 0 accepted index 2047, which overflowed into the
+  sign bit of the packed field path.
+
+### Performance
+
+* Decoders are stored in the flat entity state layout, so the flat
+  decode path no longer resolves the field for every update.
+* Per-message-kind listener flags are cached when processing embedded
+  messages.
+
 ## October 5, 2026: Version 5.0.1 released
 
 ### Fixes
