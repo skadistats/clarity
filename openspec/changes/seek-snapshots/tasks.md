@@ -5,10 +5,10 @@
 
 ## 2. Restructure seeking into capture / start / replay / diff
 
-- [ ] 2.0 Event mirror in `dev/seekcheck` (clarity-examples): a listener that rebuilds the entity set and values purely from created/entered/updated/left/deleted events and is compared with the real entity state after every seek; record the baseline on the code after group 1
+- [x] 2.0 Event mirror in `dev/seekcheck` (clarity-examples): a listener that rebuilds the entity set and values purely from created/entered/updated/left/deleted events and is compared with the real entity state after every seek; record the baseline on the code after group 1
 
-- [ ] 2.1 Refactor `ControllableRunner` and `InputSourceProcessor` so a seek is: START, establish a starting point (full packet, replay start, current state), forward replay, COMPLETE; behaviour unchanged
-- [ ] 2.2 Verify the refactor: unit tests pass, `dev/seekcheck` output (including the event mirror) byte-identical to the post-group-1 baseline on the 7 replays with full packets and on one without
+- [x] 2.1 Refactor `ControllableRunner` so a seek is: START, establish a starting point (`SeekStart`: current state, or reset from string tables/full packet, which also covers the replay start in replays without full packets), forward replay, COMPLETE; behaviour unchanged. The snapshot start (4.3) will need a step that carries a payload (restore), i.e. `ResetStep` widened to a sealed step type handled in the seek loop control
+- [x] 2.2 Verify the refactor: unit tests pass, `dev/seekcheck` output (including the event mirror) byte-identical to the post-group-1 baseline on the 7 replays with full packets and on one without
 
 ## 3. Snapshot contract and processors
 

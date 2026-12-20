@@ -7,7 +7,9 @@ import skadistats.clarity.source.Source;
 
 import java.io.EOFException;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.TreeSet;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -117,31 +119,10 @@ public class ControllableRunner extends AbstractFileRunner {
                 return;
             }
 
+            var start = chooseSeekStart(diff);
             resetSteps = new LinkedList<>();
             resetSteps.add(new ResetStep(LoopController.Command.RESET_START, null));
-            if (diff < 0 || engineType.isFullPacketSeekAllowed()) {
-                var seekPositions = getResetPacketsBeforeTick(wantedTick);
-                resetSteps.add(new ResetStep(LoopController.Command.RESET_CLEAR, null));
-                while (seekPositions.size() > 0) {
-                    var pp = seekPositions.pollFirst();
-                    switch (pp.getKind()) {
-                        case STRINGTABLE:
-                        case FULL_PACKET:
-                            resetSteps.add(new ResetStep(LoopController.Command.CONTINUE, pp.getOffset()));
-                            resetSteps.add(new ResetStep(LoopController.Command.RESET_ACCUMULATE, null));
-                            if (seekPositions.size() == 0) {
-                                resetSteps.add(new ResetStep(LoopController.Command.RESET_APPLY, null));
-                            }
-                            break;
-                        case SYNC:
-                            if (seekPositions.size() == 0) {
-                                resetSteps.add(new ResetStep(LoopController.Command.CONTINUE, pp.getOffset()));
-                                resetSteps.add(new ResetStep(LoopController.Command.RESET_APPLY, null));
-                            }
-                            break;
-                    }
-                }
-            }
+            resetSteps.addAll(start.steps());
             resetSteps.add(new ResetStep(LoopController.Command.RESET_FORWARD, null));
             resetSteps.add(new ResetStep(LoopController.Command.RESET_COMPLETE, null));
             loopController.controllerFunc = seekLoopControl;
@@ -227,6 +208,13 @@ public class ControllableRunner extends AbstractFileRunner {
         return kind == null ? null : PacketPosition.createPacketPosition(loopController.isSyncTickSeen() ? tick : -1, kind, offset);
     }
 
+    private SeekStart chooseSeekStart(int diff) throws IOException {
+        if (diff < 0 || engineType.isFullPacketSeekAllowed()) {
+            return new ResetFromPackets(getResetPacketsBeforeTick(wantedTick));
+        }
+        return new CurrentState();
+    }
+
     private TreeSet<PacketPosition> getResetPacketsBeforeTick(int wantedTick) throws IOException {
         var backup = source.getPosition();
         var wanted = PacketPosition.createPacketPosition(wantedTick, ResetRelevantKind.FULL_PACKET, 0);
@@ -251,6 +239,46 @@ public class ControllableRunner extends AbstractFileRunner {
         }
         source.setPosition(backup);
         return new TreeSet<>(resetRelevantPackets.headSet(wanted, true));
+    }
+
+    private sealed interface SeekStart permits CurrentState, ResetFromPackets {
+        List<ResetStep> steps();
+    }
+
+    private record CurrentState() implements SeekStart {
+        @Override
+        public List<ResetStep> steps() {
+            return List.of();
+        }
+    }
+
+    private record ResetFromPackets(TreeSet<PacketPosition> positions) implements SeekStart {
+        @Override
+        public List<ResetStep> steps() {
+            var steps = new ArrayList<ResetStep>();
+            steps.add(new ResetStep(LoopController.Command.RESET_CLEAR, null));
+            for (var it = positions.iterator(); it.hasNext(); ) {
+                var pp = it.next();
+                var last = !it.hasNext();
+                switch (pp.getKind()) {
+                    case STRINGTABLE:
+                    case FULL_PACKET:
+                        steps.add(new ResetStep(LoopController.Command.CONTINUE, pp.getOffset()));
+                        steps.add(new ResetStep(LoopController.Command.RESET_ACCUMULATE, null));
+                        if (last) {
+                            steps.add(new ResetStep(LoopController.Command.RESET_APPLY, null));
+                        }
+                        break;
+                    case SYNC:
+                        if (last) {
+                            steps.add(new ResetStep(LoopController.Command.CONTINUE, pp.getOffset()));
+                            steps.add(new ResetStep(LoopController.Command.RESET_APPLY, null));
+                        }
+                        break;
+                }
+            }
+            return steps;
+        }
     }
 
     /**
