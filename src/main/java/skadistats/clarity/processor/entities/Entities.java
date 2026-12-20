@@ -358,11 +358,9 @@ public class Entities implements SnapshotSupport {
             frame.setEntity(entity);
         }
         entities = frame;
-        if (s.baselines != null) {
-            baselineRegistry.restore(s.baselines, stringTables.forName(BASELINE_TABLE));
-        } else {
-            baselineRegistry = null;
-        }
+        baselineRegistry = s.baselines != null
+                ? BaselineRegistry.fromSnapshot(s.baselines, stringTables.forName(BASELINE_TABLE))
+                : null;
         deferredMessages.clear();
         deferredMessages.putAll(s.deferredMessages);
         System.arraycopy(s.skippedClass, 0, skippedClass, 0, entityCount);

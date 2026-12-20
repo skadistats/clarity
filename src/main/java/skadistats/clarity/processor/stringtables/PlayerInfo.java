@@ -10,7 +10,9 @@ import skadistats.clarity.model.StringTable;
 import skadistats.clarity.model.cs.PlayerInfoType;
 import skadistats.clarity.processor.runner.SnapshotSupport;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -65,7 +67,7 @@ public class PlayerInfo implements SnapshotSupport {
 
     @Override
     public Object snapshot() {
-        return new TreeMap<>(playerInfos);
+        return new HashSet<>(playerInfos.keySet());
     }
 
     /**
@@ -76,11 +78,11 @@ public class PlayerInfo implements SnapshotSupport {
     @Override
     @SuppressWarnings("unchecked")
     public void restore(Object snapshot) {
-        var restored = (Map<Integer, PlayerInfoType>) snapshot;
+        var restored = (Set<Integer>) snapshot;
         var it = playerInfos.keySet().iterator();
         while (it.hasNext()) {
             var i = it.next();
-            if (!restored.containsKey(i)) {
+            if (!restored.contains(i)) {
                 it.remove();
                 evPlayerInfo.raise(i, null);
             }

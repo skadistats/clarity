@@ -19,7 +19,6 @@ public class LoopController {
         RESET_CLEAR,
         RESET_ACCUMULATE,
         RESET_APPLY,
-        RESET_RESTORE,
         RESET_FORWARD,
         RESET_COMPLETE
     }
@@ -41,12 +40,10 @@ public class LoopController {
 
     public void markResetRelevantPacket(int tick, ResetRelevantKind kind, int offset) throws IOException {}
 
-    public void restore() throws IOException {}
-
     /**
-     * @return {@code true} if the controller needs full packets parsed and indexed as reset-relevant packets
+     * @return {@code true} if the controller needs reset-relevant packets (full packets, string tables, sync ticks) parsed and indexed
      */
-    public boolean tracksFullPackets() {
+    public boolean tracksResetPackets() {
         return false;
     }
 

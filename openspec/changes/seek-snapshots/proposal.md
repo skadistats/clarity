@@ -23,5 +23,5 @@
 - `processor/runner/ControllableRunner.java`, `LoopController`, `processor/reader/InputSourceProcessor.java` (reset driving), `processor/reader/ResetPhase` and `@OnReset` handlers.
 - Stateful processors: `processor/entities/Entities.java` and `state/` (`ClientFrame`, `EntityRegistry`, `BaselineRegistry`), `processor/stringtables/*`, `processor/resources/Resources.java`, `processor/stringtables/PlayerInfo.java`, `processor/gameevents/*`.
 - `engine/EngineType.java` and implementations (removal of `getExpectedFullPacketInterval`).
-- Memory: one snapshot is 0.4–3 MB (CS2 ~0.5, Dota ~1.2, Deadlock ~3 MB, measured by object-graph walk of copied `FLAT` entity state); at one snapshot per game minute that is ~20–110 MB per replay, only when enabled.
+- Memory: one snapshot is 0.6–3.7 MB (CS:GO 0.6, CS2 1.2, Dota 1.9–2.5, Deadlock 3.7 MB, measured, see design.md); at one snapshot per 1800 ticks that is ~100–270 MB per full replay, only when enabled.
 - Downstream: clarity-analyzer gets a setting to seek in snapshot mode; clarity-examples `matchend` stays on full packet mode, `seek` shows both, `dev/seekcheck` gets a mode option. Both modes are documented for library users.

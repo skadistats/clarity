@@ -7,7 +7,7 @@ import java.util.Arrays;
 
 public class BaselineRegistry {
 
-    private StringTable baselineTable;
+    private final StringTable baselineTable;
     private final int entityCount;
     private final int classCount;
     private final int[] classBaselineIdx;
@@ -17,23 +17,41 @@ public class BaselineRegistry {
     private final int[] entityBaselineClassId;
 
     public BaselineRegistry(StringTable baselineTable, int entityCount) {
+        this(baselineTable,
+                entityCount,
+                baselineTable.getMaxEntries() != null ? baselineTable.getMaxEntries() : 4096);
+        Arrays.fill(classBaselineIdx, -1);
+        Arrays.fill(entityAlternateBaselineIdx, -1);
+    }
+
+    private BaselineRegistry(StringTable baselineTable, int entityCount, int classCount) {
         this.baselineTable = baselineTable;
-
         this.entityCount = entityCount;
-        this.classCount = baselineTable.getMaxEntries() != null ? baselineTable.getMaxEntries() : 4096;
-
+        this.classCount = classCount;
         this.classBaselineIdx = new int[classCount];
         this.baselineStateCache = new EntityState[classCount];
-        for (var i = 0; i < classCount; i++) {
-            classBaselineIdx[i] = -1;
-        }
-
         this.entityAlternateBaselineIdx = new int[entityCount];
         this.entityBaselineStateCache = new EntityState[2 * entityCount];
         this.entityBaselineClassId = new int[2 * entityCount];
-        for (var i = 0; i < entityCount; i++) {
-            this.entityAlternateBaselineIdx[i] = -1;
-        }
+    }
+
+    /**
+     * Creates a registry holding the state of the snapshot.
+     *
+     * @param snapshot the state to copy
+     * @param baselineTable the baseline table the registry is bound to
+     * @return the registry; the snapshot is not modified by later changes to it
+     */
+    public static BaselineRegistry fromSnapshot(Snapshot snapshot, StringTable baselineTable) {
+        var r = new BaselineRegistry(baselineTable,
+                snapshot.entityAlternateBaselineIdx.length,
+                snapshot.classBaselineIdx.length);
+        System.arraycopy(snapshot.classBaselineIdx, 0, r.classBaselineIdx, 0, r.classCount);
+        System.arraycopy(snapshot.baselineStateCache, 0, r.baselineStateCache, 0, r.classCount);
+        System.arraycopy(snapshot.entityAlternateBaselineIdx, 0, r.entityAlternateBaselineIdx, 0, r.entityCount);
+        System.arraycopy(snapshot.entityBaselineStateCache, 0, r.entityBaselineStateCache, 0, 2 * r.entityCount);
+        System.arraycopy(snapshot.entityBaselineClassId, 0, r.entityBaselineClassId, 0, 2 * r.entityCount);
+        return r;
     }
 
     public void clear() {
@@ -119,16 +137,15 @@ public class BaselineRegistry {
         );
     }
 
-    public void restore(Snapshot snapshot, StringTable baselineTable) {
-        this.baselineTable = baselineTable;
-        System.arraycopy(snapshot.classBaselineIdx, 0, classBaselineIdx, 0, classCount);
-        System.arraycopy(snapshot.baselineStateCache, 0, baselineStateCache, 0, classCount);
-        System.arraycopy(snapshot.entityAlternateBaselineIdx, 0, entityAlternateBaselineIdx, 0, entityCount);
-        System.arraycopy(snapshot.entityBaselineStateCache, 0, entityBaselineStateCache, 0, 2 * entityCount);
-        System.arraycopy(snapshot.entityBaselineClassId, 0, entityBaselineClassId, 0, 2 * entityCount);
-    }
-
-    /** Copy of the registry's arrays; the referenced baseline states are never mutated once stored. */
+    /**
+     * Copy of the registry's arrays; the referenced baseline states are never mutated once stored.
+     *
+     * @param classBaselineIdx baseline table index per class
+     * @param baselineStateCache cached baseline state per class
+     * @param entityAlternateBaselineIdx alternate baseline index per entity
+     * @param entityBaselineStateCache baseline state per entity
+     * @param entityBaselineClassId class id the entity baseline was stored for
+     */
     public record Snapshot(
             int[] classBaselineIdx,
             EntityState[] baselineStateCache,

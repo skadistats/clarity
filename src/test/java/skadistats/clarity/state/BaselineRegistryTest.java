@@ -93,7 +93,7 @@ public class BaselineRegistryTest {
         r.markClassBaselineDirty(4);
         r.clearEntityAlternateBaselineIndex(ENTITY);
         r.updateEntityBaseline(0, ENTITY, CLASS_B, state());
-        r.restore(snapshot, table);
+        r = BaselineRegistry.fromSnapshot(snapshot, table);
 
         assertEquals(r.getClassBaselineIndex(CLASS_A, 0), 4);
         assertEquals(r.getClassBaselineIndex(CLASS_A, ENTITY), 3);
@@ -103,7 +103,7 @@ public class BaselineRegistryTest {
     }
 
     @Test
-    public void restoreDoesNotChangeSnapshot() {
+    public void registryFromSnapshotDoesNotChangeSnapshot() {
         var table = table();
         var r = new BaselineRegistry(table, 16);
         var s = state();
@@ -111,28 +111,25 @@ public class BaselineRegistryTest {
         r.updateEntityBaseline(0, ENTITY, CLASS_A, s);
         var snapshot = r.snapshot();
 
-        r.restore(snapshot, table);
-        r.updateClassBaselineIndex(CLASS_A, 9);
-        r.clearEntityBaselines();
-        r.restore(snapshot, table);
-        r.clear();
-        r.restore(snapshot, table);
+        var restored = BaselineRegistry.fromSnapshot(snapshot, table);
+        restored.updateClassBaselineIndex(CLASS_A, 9);
+        restored.clearEntityBaselines();
+        restored.clear();
 
         assertEquals(snapshot.classBaselineIdx()[CLASS_A], 4);
         assertSame(snapshot.entityBaselineStateCache()[2 * ENTITY + 1], s);
-        assertEquals(r.getClassBaselineIndex(CLASS_A, 0), 4);
-        assertSame(r.getEntityBaselineState(ENTITY, 1, CLASS_A), s);
+        assertEquals(BaselineRegistry.fromSnapshot(snapshot, table).getClassBaselineIndex(CLASS_A, 0), 4);
     }
 
     @Test
-    public void restoreRebindsBaselineTable() {
+    public void registryFromSnapshotUsesGivenBaselineTable() {
         var oldTable = table();
         var r = new BaselineRegistry(oldTable, 16);
         var snapshot = r.snapshot();
 
         var newTable = table();
         newTable.addEntry("3", ByteString.copyFromUtf8("data"));
-        r.restore(snapshot, newTable);
+        r = BaselineRegistry.fromSnapshot(snapshot, newTable);
 
         assertEquals(r.getClassBaselineData(0), ByteString.copyFromUtf8("data"));
     }

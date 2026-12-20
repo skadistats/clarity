@@ -1,5 +1,86 @@
 # Clarity Changelog
 
+## 5.1.0 (unreleased)
+
+### New features
+
+* Snapshot seek mode for `ControllableRunner`. `withSnapshotSeek(interval)`
+  makes the runner snapshot the state of its processors during forward
+  playback (at the end of tick 0 and then every `interval` ticks) and
+  start every seek from the latest snapshot at or before the target.
+  Seeks then reproduce linear playback exactly; this was verified on
+  Dota, CS2, Deadlock and CS:GO. Full packets are never used in this
+  mode. A tick must be played once before a snapshot covers it, so a
+  first seek far ahead plays forward (0.3 s on Dota to 2.8 s on
+  Deadlock for a whole replay). A snapshot takes about 0.6 to 3.7 MB
+  (CS:GO 0.6, CS2 1.2, Dota 1.9 to 2.5, Deadlock 3.7) and is kept for the
+  runner's lifetime, so one snapshot per 1800 ticks costs about 100 to
+  270 MB for a full game.
+* `withFullPacketSeek()` selects the previous behaviour and stays the
+  default: seeks start from the last full packet before the target. It
+  is fast, but only as exact as the replay's full packets: measured
+  inexact on CS2 and Deadlock entities and on Dota and Deadlock string
+  tables, exact on CS:GO. `Resources` is not reset by full packet seeks,
+  and a backward seek on Dota with it attached can fail with
+  `CNETMsg_SpawnGroup_Load for an already existing handle`. The mode is
+  fixed before `runWith`.
+* `SnapshotSupport`: processors that keep state across ticks implement
+  it (`snapshot()`, `restore(Object)`, `restoreOrder()`) so that snapshot
+  seeks roll their state back. `Entities`, the string tables,
+  `Resources` and `PlayerInfo` do. Processors without it keep their
+  state across a snapshot seek. See the interface's Javadoc for the
+  contract.
+
+### Breaking changes
+
+* `EngineType.getExpectedFullPacketInterval()` is removed.
+* `LoopController.Func.doLoopControl` and `LoopController.doLoopControl`
+  take the offset of the next packet as a second parameter:
+  `(int nextTickWithData, int offset)`. `LoopController` has a new method
+  `tracksResetPackets()`.
+* `ControllableRunner.ResetStep` is no longer public; it was an
+  implementation detail of seeking.
+
+### Fixes
+
+* Full packet seeks scanned for full packets only up to 1800 ticks (plus
+  100) past the last one found. CS2 and Deadlock write them every 3840
+  ticks, so a seek into unindexed territory started from a much older
+  full packet, depending on seek order. The scan now runs to the target,
+  and the chosen full packet is the largest one at or below it. This
+  also fixes a `NullPointerException` on backward seeks in CS:GO replays.
+* Entities that are inactive and absent from the
+  `non_transmitted_entities` of a `CSVCMsg_PacketEntities` are deleted,
+  as the game client does. Affects recent Dota, CS2 and Deadlock replays;
+  on Deadlock it removes entities that clarity kept after the client had
+  deleted them (63 in #351), so listeners receive additional, earlier
+  `OnEntityDeleted` events. With the field present the trailing deletion
+  list is not read; replays without it behave as before. Parse cost is
+  about 1 to 2 % higher.
+* Per-entity baselines (`update_baseline`) now survive deletes of the
+  entity, are only used for a create of the same class and are cleared
+  on a full packet, as in the Dota client. Re-created Dota creeps had the
+  wrong unit type, max health, level and bounty, and a create over an
+  entity of a different class failed with `no field for class ... at ...`
+  (#236, #284). 28 CS:GO replays that failed with
+  `ArrayIndexOutOfBoundsException` or `Decoder id 26 has no decodeInto`
+  now parse.
+* `OnTickEnd` was raised twice for the current tick after a seek of 0 to
+  5 ticks.
+* `CombatLog` raised the entries of the whole replayed range at the seek
+  target. Entries of replayed ticks and of the target tick are now
+  dropped.
+* After a seek, entities that no longer exist were reported as left and
+  deleted while still flagged active and existent. This is also fixed for
+  full packet seeks.
+* `ControllableRunner.seek` and `setDemandedTick` throw
+  `IllegalArgumentException` for a negative tick.
+
+### Performance
+
+* `CDemoFullPacket` is no longer parsed when no listener needs it, and
+  runners in snapshot mode do not index full packets.
+
 ## December 10, 2026: Version 5.0.2 released
 
 ### Fixes

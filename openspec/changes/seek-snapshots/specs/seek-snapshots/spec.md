@@ -66,15 +66,15 @@ In full packet mode the runner SHALL find the last full packet at or before the 
 
 ### Requirement: Seeking emits the difference as events
 
-After a seek completes, the runner SHALL raise entity events that transform the pre-seek entity state into the post-seek state: deleted and left events for entities that no longer exist, created and entered events for new ones, and updated events for changed properties. Listeners SHALL NOT receive events for intermediate ticks replayed during the seek.
+After a seek completes, the runner SHALL raise entity events that transform the pre-seek entity state into the post-seek state: deleted and left events for entities that no longer exist, created and entered events for new ones, and updated events for changed properties. Entity events, `OnTickStart` and `OnTickEnd` SHALL NOT be raised for the ticks replayed during the seek, and `CombatLog` entries of those ticks SHALL be dropped; message-level listeners still see the replayed packets. The entity events at completion describe the target state relative to the pre-seek state.
 
 #### Scenario: Entity gone after a backward seek
 - **WHEN** an entity existed before the seek and does not exist at the target tick
 - **THEN** listeners receive left (if it was active) and deleted events for it once the seek completes
 
-#### Scenario: No intermediate events
+#### Scenario: No intermediate entity or tick events
 - **WHEN** a seek replays several ticks between its starting point and the target
-- **THEN** listeners receive no events for those intermediate ticks
+- **THEN** listeners receive no entity, `OnTickStart` or `OnTickEnd` events for those intermediate ticks
 
 ### Requirement: Restoring a snapshot does not affect retained snapshots
 

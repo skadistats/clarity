@@ -43,9 +43,37 @@ import java.util.function.Consumer;
  * is stable when they return. {@link #halt()}, {@link #join()}, {@link #isRunning()}, {@link #isResetting()}
  * and {@link #isAtEnd()} may be called from any thread. {@link #getTick()} is not synchronized.
  *
- * <p><b>Seek mode:</b> fixed before {@code runWith}. By default seeks start from the last full packet before the
- * target ({@link #withFullPacketSeek()}). With {@link #withSnapshotSeek(int)} the runner takes snapshots of all
- * processor state during forward playback and never uses full packets.
+ * <p><b>Seek mode:</b> fixed before {@code runWith}, so the quality of a seek result depends only on the
+ * configuration.
+ * <ul>
+ * <li>{@link #withFullPacketSeek()} (default): a seek starts from the last full packet at or before the target.
+ * It is fast, even to the end of the replay without playing it, but only as exact as the replay's full packets.
+ * Measured against linear playback, it is inexact on Deadlock and CS2 entities (their full packets omit fields, and
+ * on Deadlock inactive entities) and on Dota and Deadlock string tables, and on old Dota replays it misses inactive
+ * entities. It was exact on CS:GO in our tests, and on recent Dota entities. {@code Resources} is not reset by
+ * full packet seeks, so a backward seek on Dota with it attached can fail with
+ * {@code CNETMsg_SpawnGroup_Load for an already existing handle}. No snapshots are taken.</li>
+ * <li>{@link #withSnapshotSeek(int)}: the runner snapshots the state of all processors implementing
+ * {@link SnapshotSupport} during forward playback and a seek starts from the latest snapshot at or before the
+ * target. The result equals linear playback; this was exact on Dota, CS2, Deadlock and CS:GO in our tests. A
+ * tick must have been played once before snapshots cover it: a seek beyond the played part plays forward from the
+ * current state or the latest snapshot, up to a full pass over the replay (0.3 s on Dota to 2.8 s on Deadlock
+ * for the entity and string table processors, plus the cost of the caller's own processors). A snapshot is
+ * roughly 0.6 to 3.7 MB (CS:GO 0.6, CS2 1.2, Dota 1.9 to 2.5, Deadlock 3.7), dominated by entity state, and is
+ * kept for the lifetime of the runner, so a game-length replay costs about 100 to 270 MB at one snapshot per 1800
+ * ticks (Deadlock the upper figure). Processors that keep state across ticks must implement
+ * {@link SnapshotSupport}, otherwise that state is not rolled back.</li>
+ * </ul>
+ *
+ * <p><b>Seek events:</b> while a seek replays ticks up to and including the target, entity events,
+ * {@code OnTickStart} and {@code OnTickEnd} are not raised, {@code CombatLog} entries of those ticks are dropped,
+ * and {@link #getTick()} stays at the pre-seek tick until the seek completes. Message-level listeners
+ * ({@code OnMessage}, embedded messages, game events, user messages, temp entities, {@code OnStringTableEntry},
+ * {@code OnPlayerInfo}) do see the packets of the replayed ticks. After the replay, at the {@code COMPLETE} reset
+ * phase, the entities raise the differences between the pre-seek and the post-seek state (created, deleted,
+ * entered, left, updated). Where string tables are restored or applied, {@code OnStringTableEntry} is raised for
+ * all entries of the restored tables, and after a snapshot restore {@code OnPlayerInfo} is raised with
+ * {@code null} for players that no longer exist.
  *
  * <p><b>Tick semantics:</b> after {@code runWith}, the runner stops at the end of tick 0. {@code tick()} moves
  * to the end of the next tick, {@code seek(n)} to the end of tick {@code n}. At those points the listeners
@@ -66,7 +94,6 @@ public class ControllableRunner extends AbstractFileRunner {
     private final TreeSet<PacketPosition> resetRelevantPackets = new TreeSet<>();
     private int resetRelevantOffset = -1;
     private LinkedList<ResetStep> resetSteps;
-    private Snapshot pendingRestore;
 
     /* tick the processor is waiting at to be signaled to continue further processing */
     private volatile int upcomingTick;
@@ -136,7 +163,7 @@ public class ControllableRunner extends AbstractFileRunner {
             replayedTick = -1;
             resetSteps = new LinkedList<>();
             resetSteps.add(new Phase(LoopController.Command.RESET_START));
-            resetSteps.addAll(start.steps());
+            resetSteps.addAll(start);
             resetSteps.add(new Phase(LoopController.Command.RESET_FORWARD));
             resetSteps.add(new Phase(LoopController.Command.RESET_COMPLETE));
             loopController.controllerFunc = seekLoopControl;
@@ -157,8 +184,8 @@ public class ControllableRunner extends AbstractFileRunner {
                 }
                 case Restore restore -> {
                     resetSteps.pollFirst();
-                    pendingRestore = restore.snapshot();
-                    return LoopController.Command.RESET_RESTORE;
+                    restoreSnapshot(restore.snapshot());
+                    return LoopController.Command.CONTINUE;
                 }
                 case Phase phase -> {
                     switch (phase.command()) {
@@ -212,14 +239,8 @@ public class ControllableRunner extends AbstractFileRunner {
         }
 
         @Override
-        public boolean tracksFullPackets() {
+        public boolean tracksResetPackets() {
             return snapshotInterval == 0;
-        }
-
-        @Override
-        public void restore() throws IOException {
-            restoreSnapshot(pendingRestore);
-            pendingRestore = null;
         }
 
         @Override
@@ -273,18 +294,18 @@ public class ControllableRunner extends AbstractFileRunner {
         replayedTick = snapshot.tick();
     }
 
-    private SeekStart chooseSeekStart(int diff) throws IOException {
+    private List<ResetStep> chooseSeekStart(int diff) throws IOException {
         if (snapshotInterval > 0) {
             var snapshot = snapshots.floorEntry(wantedTick).getValue();
             if (diff >= 0 && tick >= snapshot.tick()) {
-                return new CurrentState();
+                return List.of();
             }
-            return new RestoreSnapshot(snapshot);
+            return List.of(new Restore(snapshot));
         }
         if (diff < 0 || engineType.isFullPacketSeekAllowed()) {
-            return new ResetFromPackets(getResetPacketsBeforeTick(wantedTick));
+            return packetReplaySteps(getResetPacketsBeforeTick(wantedTick));
         }
-        return new CurrentState();
+        return List.of();
     }
 
     private TreeSet<PacketPosition> getResetPacketsBeforeTick(int wantedTick) throws IOException {
@@ -313,51 +334,30 @@ public class ControllableRunner extends AbstractFileRunner {
         return new TreeSet<>(resetRelevantPackets.headSet(wanted, true));
     }
 
-    private sealed interface SeekStart permits CurrentState, ResetFromPackets, RestoreSnapshot {
-        List<ResetStep> steps();
-    }
-
-    private record CurrentState() implements SeekStart {
-        @Override
-        public List<ResetStep> steps() {
-            return List.of();
-        }
-    }
-
-    private record RestoreSnapshot(Snapshot snapshot) implements SeekStart {
-        @Override
-        public List<ResetStep> steps() {
-            return List.of(new Restore(snapshot));
-        }
-    }
-
-    private record ResetFromPackets(TreeSet<PacketPosition> positions) implements SeekStart {
-        @Override
-        public List<ResetStep> steps() {
-            var steps = new ArrayList<ResetStep>();
-            steps.add(new Phase(LoopController.Command.RESET_CLEAR));
-            for (var it = positions.iterator(); it.hasNext(); ) {
-                var pp = it.next();
-                var last = !it.hasNext();
-                switch (pp.getKind()) {
-                    case STRINGTABLE:
-                    case FULL_PACKET:
+    private static List<ResetStep> packetReplaySteps(TreeSet<PacketPosition> positions) {
+        var steps = new ArrayList<ResetStep>();
+        steps.add(new Phase(LoopController.Command.RESET_CLEAR));
+        for (var it = positions.iterator(); it.hasNext(); ) {
+            var pp = it.next();
+            var last = !it.hasNext();
+            switch (pp.getKind()) {
+                case STRINGTABLE:
+                case FULL_PACKET:
+                    steps.add(new Jump(pp.getOffset()));
+                    steps.add(new Phase(LoopController.Command.RESET_ACCUMULATE));
+                    if (last) {
+                        steps.add(new Phase(LoopController.Command.RESET_APPLY));
+                    }
+                    break;
+                case SYNC:
+                    if (last) {
                         steps.add(new Jump(pp.getOffset()));
-                        steps.add(new Phase(LoopController.Command.RESET_ACCUMULATE));
-                        if (last) {
-                            steps.add(new Phase(LoopController.Command.RESET_APPLY));
-                        }
-                        break;
-                    case SYNC:
-                        if (last) {
-                            steps.add(new Jump(pp.getOffset()));
-                            steps.add(new Phase(LoopController.Command.RESET_APPLY));
-                        }
-                        break;
-                }
+                        steps.add(new Phase(LoopController.Command.RESET_APPLY));
+                    }
+                    break;
             }
-            return steps;
         }
+        return steps;
     }
 
     private sealed interface ResetStep permits Phase, Jump, Restore {}
@@ -381,7 +381,8 @@ public class ControllableRunner extends AbstractFileRunner {
 
     /**
      * Seeks from the last full packet at or before the target. This is the default. It is fast, but exact only
-     * where the replay's full packets are complete, and the runner takes no snapshots.
+     * where the replay's full packets are complete, and the runner takes no snapshots. See the class documentation
+     * for what is exact on which engine.
      *
      * @return this runner
      * @throws IllegalStateException if the run has already been started
@@ -399,7 +400,8 @@ public class ControllableRunner extends AbstractFileRunner {
      * <p>A snapshot is taken at the end of tick 0, and then at the end of the first tick that lies at least
      * {@code intervalTicks} after the previous snapshot. The actual spacing can exceed the interval where ticks
      * carry no data. Snapshots are kept for the lifetime of the runner and never evicted, so memory use grows with
-     * the length of the replay played.
+     * the length of the replay played; see the class documentation for sizes. Processors with state across ticks must
+     * implement {@link SnapshotSupport}.
      *
      * @param intervalTicks the distance between two snapshots in ticks, must be positive
      * @return this runner
@@ -548,8 +550,9 @@ public class ControllableRunner extends AbstractFileRunner {
      * result is exact only where the replay's full packets are complete. In snapshot mode ({@link #withSnapshotSeek(int)})
      * the latest snapshot at or before the target is restored, or the current state is used if the target is ahead of
      * it, and the ticks up to the target are replayed; the result equals linear playback. A target beyond the last
-     * snapshot is reached by playing forward from the latest snapshot or the current state. In both modes listeners
-     * receive no events for the replayed ticks, only the entity differences after the seek. For a source that cannot
+     * snapshot is reached by playing forward from the latest snapshot or the current state. In both modes the entity
+     * events of the replayed ticks are suppressed and the entity differences are raised after the seek; see the class
+     * documentation for which other listeners still see the replayed packets. For a source that cannot
      * move backwards (e.g. {@link skadistats.clarity.source.InputStreamSource}), only forward seeking is possible.
      *
      * @param demandedTick the tick to move to, must not be negative

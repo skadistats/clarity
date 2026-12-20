@@ -156,9 +156,6 @@ public class InputSourceProcessor {
                             resetFullPacketData = null;
                         }
                         continue loopctl;
-                    case RESET_RESTORE:
-                        ctl.restore();
-                        continue main;
                     case RESET_COMPLETE:
                         evReset.raise(null, ResetPhase.COMPLETE);
                         continue loopctl;
@@ -187,7 +184,7 @@ public class InputSourceProcessor {
                 var message = (Demo.CDemoSendTables) pi.parse();
                 evMessageContainer.raise(Demo.CDemoSendTables.class, message.getData());
             } else if (messageClass == Demo.CDemoFullPacket.class) {
-                var trackFullPacket = ctl.tracksFullPackets() && evReset.isListenedTo();
+                var trackFullPacket = ctl.tracksResetPackets() && evReset.isListenedTo();
                 if (evFull.isListenedTo() || trackFullPacket) {
                     var message = (Demo.CDemoFullPacket) pi.parse();
                     evFull.raise(message);
@@ -206,7 +203,7 @@ public class InputSourceProcessor {
             } else {
                 var isStringTables = messageClass == Demo.CDemoStringTables.class;
                 var isSyncTick = messageClass == Demo.CDemoSyncTick.class;
-                var resetRelevant = evReset != null && (isStringTables || isSyncTick);
+                var resetRelevant = ctl.tracksResetPackets() && (isStringTables || isSyncTick);
                 if (isSyncTick) {
                     ctl.setSyncTickSeen(true);
                 }
