@@ -12,6 +12,7 @@ public class BaselineRegistry {
     private final EntityState[] baselineStateCache;
     private final int[] entityAlternateBaselineIdx;
     private final EntityState[][] entityBaselineStateCache;
+    private final int[][] entityBaselineClassId;
 
     public BaselineRegistry(StringTable baselineTable, int entityCount) {
         this.baselineTable = baselineTable;
@@ -27,6 +28,7 @@ public class BaselineRegistry {
 
         this.entityAlternateBaselineIdx = new int[entityCount];
         this.entityBaselineStateCache = new EntityState[entityCount][2];
+        this.entityBaselineClassId = new int[entityCount][2];
         for (var i = 0; i < entityCount; i++) {
             this.entityAlternateBaselineIdx[i] = -1;
         }
@@ -37,14 +39,20 @@ public class BaselineRegistry {
             baselineStateCache[i] = null;
         }
         for (var i = 0; i < entityCount; i++) {
-            clearEntity(i);
+            entityAlternateBaselineIdx[i] = -1;
+        }
+        clearEntityBaselines();
+    }
+
+    public void clearEntityBaselines() {
+        for (var i = 0; i < entityCount; i++) {
+            entityBaselineStateCache[i][0] = null;
+            entityBaselineStateCache[i][1] = null;
         }
     }
 
-    public void clearEntity(int entityIdx) {
+    public void clearEntityAlternateBaselineIndex(int entityIdx) {
         entityAlternateBaselineIdx[entityIdx] = -1;
-        entityBaselineStateCache[entityIdx][0] = null;
-        entityBaselineStateCache[entityIdx][1] = null;
     }
 
     public void updateClassBaselineIndex(int dtClassId, int baselineIdx) {
@@ -79,22 +87,25 @@ public class BaselineRegistry {
         baselineStateCache[baselineIdx] = state;
     }
 
-    public EntityState getEntityBaselineState(int entityIdx, int baseline) {
+    public EntityState getEntityBaselineState(int entityIdx, int baseline, int dtClassId) {
         // FIXME: not sure whether to ignore entity baselines when an alternate baseline is found
         // FIXME: do so for now, remove next line if entity baseline should be preferred
         if (entityAlternateBaselineIdx[entityIdx] != -1) return null;
+        if (entityBaselineClassId[entityIdx][baseline] != dtClassId) return null;
         return entityBaselineStateCache[entityIdx][baseline];
     }
 
-    public void updateEntityBaseline(int iFrom, int entityIdx, EntityState state) {
+    public void updateEntityBaseline(int iFrom, int entityIdx, int dtClassId, EntityState state) {
         var iTo = 1 - iFrom;
         entityBaselineStateCache[entityIdx][iTo] = state;
+        entityBaselineClassId[entityIdx][iTo] = dtClassId;
     }
 
     public void switchEntityBaselines(int iFrom) {
         var iTo = 1 - iFrom;
         for (var j = 0; j < entityCount; j++) {
             entityBaselineStateCache[j][iTo] = entityBaselineStateCache[j][iFrom];
+            entityBaselineClassId[j][iTo] = entityBaselineClassId[j][iFrom];
         }
     }
 

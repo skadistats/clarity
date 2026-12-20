@@ -436,6 +436,9 @@ public class Entities {
             );
         }
 
+        if (!message.getIsDelta()) {
+            queueUpdate(() -> baselineRegistry.clearEntityBaselines());
+        }
         if (message.getUpdateBaseline()) {
             queueUpdate(() -> baselineRegistry.switchEntityBaselines(message.getBaseline()));
         }
@@ -478,7 +481,7 @@ public class Entities {
                         }
                         if (message.getUpdateBaseline()) {
                             var idx = eIdx;
-                            queueUpdate(() -> baselineRegistry.updateEntityBaseline(message.getBaseline(), idx, null));
+                            queueUpdate(() -> baselineRegistry.updateEntityBaseline(message.getBaseline(), idx, -1, null));
                         }
                         break;
                     }
@@ -588,6 +591,7 @@ public class Entities {
             baselineRegistry.updateEntityBaseline(
                     message.getBaseline(),
                     eIdx,
+                    dtClass.getClassId(),
                     copyState(newState)
             );
         }
@@ -614,6 +618,7 @@ public class Entities {
             baselineRegistry.updateEntityBaseline(
                     message.getBaseline(),
                     eIdx,
+                    entity.getDtClass().getClassId(),
                     copyState(newState)
             );
         }
@@ -672,7 +677,7 @@ public class Entities {
         assert entity.isExistent();
         entity.setExistent(false);
         entities.removeEntity(entity);
-        baselineRegistry.clearEntity(entity.getIndex());
+        baselineRegistry.clearEntityAlternateBaselineIndex(entity.getIndex());
         logModification("DELETE", entity);
         emitDeletedEvent(entity);
     }
@@ -727,7 +732,7 @@ public class Entities {
     private EntityState getBaseline(int clsId, int baseline, int entityIdx, boolean delta) {
         EntityState s;
         if (delta) {
-            s = baselineRegistry.getEntityBaselineState(entityIdx, baseline);
+            s = baselineRegistry.getEntityBaselineState(entityIdx, baseline, clsId);
             if (s != null) {
                 return s;
             }
