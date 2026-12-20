@@ -184,12 +184,14 @@ public class InputSourceProcessor {
                 var message = (Demo.CDemoSendTables) pi.parse();
                 evMessageContainer.raise(Demo.CDemoSendTables.class, message.getData());
             } else if (messageClass == Demo.CDemoFullPacket.class) {
+                if (ctl.tracksResetPackets()) {
+                    ctl.markResetRelevantPacket(pi.getTick(), pi.getResetRelevantKind(), offset);
+                }
                 var trackFullPacket = ctl.tracksResetPackets() && evReset.isListenedTo();
                 if (evFull.isListenedTo() || trackFullPacket) {
                     var message = (Demo.CDemoFullPacket) pi.parse();
                     evFull.raise(message);
                     if (trackFullPacket) {
-                        ctl.markResetRelevantPacket(pi.getTick(), pi.getResetRelevantKind(), offset);
                         switch (loopCtl) {
                             case RESET_ACCUMULATE:
                                 evReset.raise(message.getStringTable(), ResetPhase.ACCUMULATE);

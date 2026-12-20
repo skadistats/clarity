@@ -95,7 +95,10 @@ public class ControllableRunner extends AbstractFileRunner {
     private Consumer<Throwable> onException;
 
     private final TreeSet<PacketPosition> resetRelevantPackets = new TreeSet<>();
-    private int resetRelevantOffset = -1;
+    /* every packet starting before this offset has been seen, every packet with a tick below indexedTick is among them; seeks never jump beyond it */
+    private int indexedOffset = 0;
+    private int indexedTick = -1;
+    private int previousLoopOffset = 0;
     private LinkedList<ResetStep> resetSteps;
 
     /* tick the processor is waiting at to be signaled to continue further processing */
@@ -235,6 +238,9 @@ public class ControllableRunner extends AbstractFileRunner {
                 return Command.BREAK;
             }
             try {
+                if (tracksResetPackets()) {
+                    advanceIndexFrontier(nextTick, offset);
+                }
                 return super.doLoopControl(nextTick, offset);
             } finally {
                 lock.unlock();
@@ -262,10 +268,17 @@ public class ControllableRunner extends AbstractFileRunner {
     }
 
     private void addResetRelevant(PacketPosition pp) {
-        if (pp.getOffset() > resetRelevantOffset) {
+        if (pp.getOffset() >= indexedOffset) {
             resetRelevantPackets.add(pp);
-            resetRelevantOffset = pp.getOffset();
         }
+    }
+
+    private void advanceIndexFrontier(int tick, int offset) {
+        if (offset > indexedOffset && previousLoopOffset <= indexedOffset) {
+            indexedOffset = offset;
+            indexedTick = tick;
+        }
+        previousLoopOffset = offset;
     }
 
     private PacketPosition newResetRelevantPacketPosition(int tick, ResetRelevantKind kind, int offset) {
@@ -312,29 +325,38 @@ public class ControllableRunner extends AbstractFileRunner {
     }
 
     private TreeSet<PacketPosition> getResetPacketsBeforeTick(int wantedTick) throws IOException {
-        var backup = source.getPosition();
-        var wanted = PacketPosition.createPacketPosition(wantedTick, ResetRelevantKind.FULL_PACKET, 0);
-        if (resetRelevantPackets.tailSet(wanted, true).size() == 0) {
-            var basePos = resetRelevantPackets.floor(wanted);
-            source.setPosition(basePos.getOffset());
-            try {
-                while (true) {
-                    var at = source.getPosition();
-                    var pi = engineType.getNextPacketInstance(source);
-                    var pp = newResetRelevantPacketPosition(pi.getTick(), pi.getResetRelevantKind(), at);
-                    if (pp != null) {
-                        addResetRelevant(pp);
-                    }
-                    if (pi.getTick() >= wantedTick) {
-                        break;
-                    }
-                    pi.skip();
-                }
-            } catch (EOFException e) {
-            }
+        if (wantedTick >= indexedTick) {
+            indexPacketsThroughTick(wantedTick);
         }
-        source.setPosition(backup);
+        var wanted = PacketPosition.createPacketPosition(wantedTick, ResetRelevantKind.FULL_PACKET, 0);
         return new TreeSet<>(resetRelevantPackets.headSet(wanted, true));
+    }
+
+    private void indexPacketsThroughTick(int wantedTick) throws IOException {
+        var backup = source.getPosition();
+        source.setPosition(indexedOffset);
+        var at = indexedOffset;
+        var tick = indexedTick;
+        try {
+            while (true) {
+                at = source.getPosition();
+                var pi = engineType.getNextPacketInstance(source);
+                tick = pi.getTick();
+                if (tick > wantedTick) {
+                    break;
+                }
+                var pp = newResetRelevantPacketPosition(tick, pi.getResetRelevantKind(), at);
+                if (pp != null) {
+                    addResetRelevant(pp);
+                }
+                pi.skip();
+            }
+        } catch (EOFException e) {
+            tick = Integer.MAX_VALUE;
+        }
+        indexedOffset = at;
+        indexedTick = tick;
+        source.setPosition(backup);
     }
 
     private static List<ResetStep> packetReplaySteps(TreeSet<PacketPosition> positions) {
