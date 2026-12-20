@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -42,6 +43,10 @@ import java.util.function.Consumer;
  * is stable when they return. {@link #halt()}, {@link #join()}, {@link #isRunning()}, {@link #isResetting()}
  * and {@link #isAtEnd()} may be called from any thread. {@link #getTick()} is not synchronized.
  *
+ * <p><b>Seek mode:</b> fixed before {@code runWith}. By default seeks start from the last full packet before the
+ * target ({@link #withFullPacketSeek()}). With {@link #withSnapshotSeek(int)} the runner takes snapshots of all
+ * processor state during forward playback and never uses full packets.
+ *
  * <p><b>Tick semantics:</b> after {@code runWith}, the runner stops at the end of tick 0. {@code tick()} moves
  * to the end of the next tick, {@code seek(n)} to the end of tick {@code n}. At those points the listeners
  * have been called for the tick, including {@code OnTickEnd}.
@@ -61,6 +66,7 @@ public class ControllableRunner extends AbstractFileRunner {
     private final TreeSet<PacketPosition> resetRelevantPackets = new TreeSet<>();
     private int resetRelevantOffset = -1;
     private LinkedList<ResetStep> resetSteps;
+    private Snapshot pendingRestore;
 
     /* tick the processor is waiting at to be signaled to continue further processing */
     private volatile int upcomingTick;
@@ -71,9 +77,17 @@ public class ControllableRunner extends AbstractFileRunner {
 
     private long t0;
 
+    /* 0: full packet seek mode, otherwise snapshot seek mode with this interval in ticks */
+    private int snapshotInterval;
+    private final TreeMap<Integer, Snapshot> snapshots = new TreeMap<>();
+    /* tick of the last packet processed by the current seek replay, -1 before the first one */
+    private int replayedTick = -1;
+
+    private record Snapshot(int tick, int offset, Object[] participantStates) {}
+
     private final LoopController.Func normalLoopControl = new LoopController.Func() {
         @Override
-        public LoopController.Command doLoopControl(int nextTickWithData) throws Exception {
+        public LoopController.Command doLoopControl(int nextTickWithData, int offset) throws Exception {
             if (!loopController.isSyncTickSeen()) {
                 if (tick == -1) {
                     wantedTick = 0;
@@ -85,12 +99,15 @@ public class ControllableRunner extends AbstractFileRunner {
             if (upcomingTick == tick) {
                 return LoopController.Command.FALLTHROUGH;
             }
-            if (demandedTick != null) {
-                handleDemandedTick();
-                return LoopController.Command.AGAIN;
-            }
             endTicksUntil(tick);
-            if (tick == wantedTick) {
+            takeSnapshotIfDue(tick, offset);
+            while (true) {
+                if (demandedTick != null && startDemandedSeek()) {
+                    return LoopController.Command.AGAIN;
+                }
+                if (tick != wantedTick) {
+                    break;
+                }
                 if (log.isDebugEnabled() && t0 != 0) {
                     log.debug("now at %d. Took %d microns.", tick, (System.nanoTime() - t0) / 1000);
                     t0 = 0;
@@ -98,10 +115,6 @@ public class ControllableRunner extends AbstractFileRunner {
                 ticksReached++;
                 wantedTickReached.signalAll();
                 moreProcessingNeeded.await();
-                if (demandedTick != null) {
-                    handleDemandedTick();
-                    return LoopController.Command.AGAIN;
-                }
             }
             startNewTick(upcomingTick);
             if (wantedTick < upcomingTick) {
@@ -110,50 +123,66 @@ public class ControllableRunner extends AbstractFileRunner {
             return LoopController.Command.FALLTHROUGH;
         }
 
-        private void handleDemandedTick() throws IOException {
+        private boolean startDemandedSeek() throws IOException {
             wantedTick = demandedTick;
             demandedTick = null;
             var diff = wantedTick - tick;
 
             if (diff >= 0 && diff <= 5) {
-                return;
+                return false;
             }
 
             var start = chooseSeekStart(diff);
+            replayedTick = -1;
             resetSteps = new LinkedList<>();
-            resetSteps.add(new ResetStep(LoopController.Command.RESET_START, null));
+            resetSteps.add(new Phase(LoopController.Command.RESET_START));
             resetSteps.addAll(start.steps());
-            resetSteps.add(new ResetStep(LoopController.Command.RESET_FORWARD, null));
-            resetSteps.add(new ResetStep(LoopController.Command.RESET_COMPLETE, null));
+            resetSteps.add(new Phase(LoopController.Command.RESET_FORWARD));
+            resetSteps.add(new Phase(LoopController.Command.RESET_COMPLETE));
             loopController.controllerFunc = seekLoopControl;
+            return true;
         }
     };
 
     private final LoopController.Func seekLoopControl = new LoopController.Func() {
         @Override
-        public LoopController.Command doLoopControl(int nextTickWithData) throws Exception {
+        public LoopController.Command doLoopControl(int nextTickWithData, int offset) throws Exception {
             upcomingTick = nextTickWithData;
             var step = resetSteps.peekFirst();
-            switch (step.command) {
-                case CONTINUE:
+            switch (step) {
+                case Jump jump -> {
                     resetSteps.pollFirst();
-                    source.setPosition(step.offset);
-                    return step.command;
-                case RESET_FORWARD:
-                    if (wantedTick >= upcomingTick) {
-                        return LoopController.Command.FALLTHROUGH;
+                    source.setPosition(jump.offset());
+                    return LoopController.Command.CONTINUE;
+                }
+                case Restore restore -> {
+                    resetSteps.pollFirst();
+                    pendingRestore = restore.snapshot();
+                    return LoopController.Command.RESET_RESTORE;
+                }
+                case Phase phase -> {
+                    switch (phase.command()) {
+                        case RESET_FORWARD:
+                            if (replayedTick >= 0 && upcomingTick > replayedTick) {
+                                takeSnapshotIfDue(replayedTick, offset);
+                            }
+                            if (wantedTick >= upcomingTick) {
+                                replayedTick = upcomingTick;
+                                return LoopController.Command.FALLTHROUGH;
+                            }
+                            resetSteps.pollFirst();
+                            return LoopController.Command.AGAIN;
+                        case RESET_COMPLETE:
+                            resetSteps = null;
+                            loopController.controllerFunc = normalLoopControl;
+                            tick = wantedTick - 1;
+                            startNewTick(upcomingTick);
+                            return LoopController.Command.RESET_COMPLETE;
+                        default:
+                            resetSteps.pollFirst();
+                            return phase.command();
                     }
-                    resetSteps.pollFirst();
-                    return LoopController.Command.AGAIN;
-                case RESET_COMPLETE:
-                    resetSteps = null;
-                    loopController.controllerFunc = normalLoopControl;
-                    tick = wantedTick - 1;
-                    startNewTick(upcomingTick);
-                    return LoopController.Command.RESET_COMPLETE;
-                default:
-                    resetSteps.pollFirst();
-                    return step.command;
+                }
             }
         }
     };
@@ -169,17 +198,28 @@ public class ControllableRunner extends AbstractFileRunner {
         }
 
         @Override
-        public Command doLoopControl(int nextTick) throws Exception {
+        public Command doLoopControl(int nextTick, int offset) throws Exception {
             try {
                 lock.lockInterruptibly();
             } catch (InterruptedException e) {
                 return Command.BREAK;
             }
             try {
-                return super.doLoopControl(nextTick);
+                return super.doLoopControl(nextTick, offset);
             } finally {
                 lock.unlock();
             }
+        }
+
+        @Override
+        public boolean tracksFullPackets() {
+            return snapshotInterval == 0;
+        }
+
+        @Override
+        public void restore() throws IOException {
+            restoreSnapshot(pendingRestore);
+            pendingRestore = null;
         }
 
         @Override
@@ -208,7 +248,39 @@ public class ControllableRunner extends AbstractFileRunner {
         return kind == null ? null : PacketPosition.createPacketPosition(loopController.isSyncTickSeen() ? tick : -1, kind, offset);
     }
 
+    private void takeSnapshotIfDue(int snapshotTick, int offset) {
+        if (snapshotInterval == 0 || snapshots.containsKey(snapshotTick)) {
+            return;
+        }
+        var latest = snapshots.floorKey(snapshotTick);
+        if (latest != null && snapshotTick < latest + snapshotInterval) {
+            return;
+        }
+        var participants = context.getSnapshotParticipants();
+        var states = new Object[participants.size()];
+        for (var i = 0; i < states.length; i++) {
+            states[i] = participants.get(i).snapshot();
+        }
+        snapshots.put(snapshotTick, new Snapshot(snapshotTick, offset, states));
+    }
+
+    private void restoreSnapshot(Snapshot snapshot) throws IOException {
+        var participants = context.getSnapshotParticipants();
+        for (var i = 0; i < snapshot.participantStates().length; i++) {
+            participants.get(i).restore(snapshot.participantStates()[i]);
+        }
+        source.setPosition(snapshot.offset());
+        replayedTick = snapshot.tick();
+    }
+
     private SeekStart chooseSeekStart(int diff) throws IOException {
+        if (snapshotInterval > 0) {
+            var snapshot = snapshots.floorEntry(wantedTick).getValue();
+            if (diff >= 0 && tick >= snapshot.tick()) {
+                return new CurrentState();
+            }
+            return new RestoreSnapshot(snapshot);
+        }
         if (diff < 0 || engineType.isFullPacketSeekAllowed()) {
             return new ResetFromPackets(getResetPacketsBeforeTick(wantedTick));
         }
@@ -241,7 +313,7 @@ public class ControllableRunner extends AbstractFileRunner {
         return new TreeSet<>(resetRelevantPackets.headSet(wanted, true));
     }
 
-    private sealed interface SeekStart permits CurrentState, ResetFromPackets {
+    private sealed interface SeekStart permits CurrentState, ResetFromPackets, RestoreSnapshot {
         List<ResetStep> steps();
     }
 
@@ -252,27 +324,34 @@ public class ControllableRunner extends AbstractFileRunner {
         }
     }
 
+    private record RestoreSnapshot(Snapshot snapshot) implements SeekStart {
+        @Override
+        public List<ResetStep> steps() {
+            return List.of(new Restore(snapshot));
+        }
+    }
+
     private record ResetFromPackets(TreeSet<PacketPosition> positions) implements SeekStart {
         @Override
         public List<ResetStep> steps() {
             var steps = new ArrayList<ResetStep>();
-            steps.add(new ResetStep(LoopController.Command.RESET_CLEAR, null));
+            steps.add(new Phase(LoopController.Command.RESET_CLEAR));
             for (var it = positions.iterator(); it.hasNext(); ) {
                 var pp = it.next();
                 var last = !it.hasNext();
                 switch (pp.getKind()) {
                     case STRINGTABLE:
                     case FULL_PACKET:
-                        steps.add(new ResetStep(LoopController.Command.CONTINUE, pp.getOffset()));
-                        steps.add(new ResetStep(LoopController.Command.RESET_ACCUMULATE, null));
+                        steps.add(new Jump(pp.getOffset()));
+                        steps.add(new Phase(LoopController.Command.RESET_ACCUMULATE));
                         if (last) {
-                            steps.add(new ResetStep(LoopController.Command.RESET_APPLY, null));
+                            steps.add(new Phase(LoopController.Command.RESET_APPLY));
                         }
                         break;
                     case SYNC:
                         if (last) {
-                            steps.add(new ResetStep(LoopController.Command.CONTINUE, pp.getOffset()));
-                            steps.add(new ResetStep(LoopController.Command.RESET_APPLY, null));
+                            steps.add(new Jump(pp.getOffset()));
+                            steps.add(new Phase(LoopController.Command.RESET_APPLY));
                         }
                         break;
                 }
@@ -281,18 +360,13 @@ public class ControllableRunner extends AbstractFileRunner {
         }
     }
 
-    /**
-     * One step of a seek plan; internal.
-     */
-    public static class ResetStep {
-        private final LoopController.Command command;
-        private final Integer offset;
-        /** Internal. */
-        public ResetStep(LoopController.Command command, Integer offset) {
-            this.command = command;
-            this.offset = offset;
-        }
-    }
+    private sealed interface ResetStep permits Phase, Jump, Restore {}
+
+    private record Phase(LoopController.Command command) implements ResetStep {}
+
+    private record Jump(int offset) implements ResetStep {}
+
+    private record Restore(Snapshot snapshot) implements ResetStep {}
 
     /**
      * @param s the source to read from; the engine type is determined by reading its magic
@@ -303,6 +377,42 @@ public class ControllableRunner extends AbstractFileRunner {
         upcomingTick = tick;
         wantedTick = tick;
         this.loopController = new LockingLoopController(normalLoopControl);
+    }
+
+    /**
+     * Seeks from the last full packet at or before the target. This is the default. It is fast, but exact only
+     * where the replay's full packets are complete, and the runner takes no snapshots.
+     *
+     * @return this runner
+     * @throws IllegalStateException if the run has already been started
+     */
+    public ControllableRunner withFullPacketSeek() {
+        checkNotStarted();
+        this.snapshotInterval = 0;
+        return this;
+    }
+
+    /**
+     * Seeks from snapshots the runner takes of all processor state during forward playback, including the forward
+     * replay of a seek. Full packets are never used in this mode, and seeks reproduce linear playback exactly.
+     *
+     * <p>A snapshot is taken at the end of tick 0, and then at the end of the first tick that lies at least
+     * {@code intervalTicks} after the previous snapshot. The actual spacing can exceed the interval where ticks
+     * carry no data. Snapshots are kept for the lifetime of the runner and never evicted, so memory use grows with
+     * the length of the replay played.
+     *
+     * @param intervalTicks the distance between two snapshots in ticks, must be positive
+     * @return this runner
+     * @throws IllegalArgumentException if {@code intervalTicks} is not positive
+     * @throws IllegalStateException if the run has already been started
+     */
+    public ControllableRunner withSnapshotSeek(int intervalTicks) {
+        checkNotStarted();
+        if (intervalTicks <= 0) {
+            throw new IllegalArgumentException("snapshot interval must be positive");
+        }
+        this.snapshotInterval = intervalTicks;
+        return this;
     }
 
     /**
@@ -389,9 +499,11 @@ public class ControllableRunner extends AbstractFileRunner {
      * Requests to be positioned at the end of the given tick without waiting for it to be reached.
      * The runner thread picks the request up at its next tick boundary. Use {@link #seek(int)} to block until done.
      *
-     * @param demandedTick the tick to move to
+     * @param demandedTick the tick to move to, must not be negative
+     * @throws IllegalArgumentException if {@code demandedTick} is negative
      */
     public void setDemandedTick(int demandedTick) {
+        checkDemandedTick(demandedTick);
         lock.lock();
         try {
             this.demandedTick = demandedTick;
@@ -399,6 +511,12 @@ public class ControllableRunner extends AbstractFileRunner {
             moreProcessingNeeded.signal();
         } finally {
             lock.unlock();
+        }
+    }
+
+    private static void checkDemandedTick(int demandedTick) {
+        if (demandedTick < 0) {
+            throw new IllegalArgumentException("tick must not be negative: " + demandedTick);
         }
     }
 
@@ -424,16 +542,23 @@ public class ControllableRunner extends AbstractFileRunner {
     /**
      * Moves to the end of the given tick and blocks until it has been reached.
      *
-     * <p>Seeking forward by up to 5 ticks just processes the ticks in between. Otherwise the source is repositioned to
-     * the nearest preceding reset-relevant packets (full packets, string tables, sync) and processing resumes from there.
-     * For a source that cannot move backwards (e.g. {@link skadistats.clarity.source.InputStreamSource}), only forward
-     * seeking is possible.
+     * <p>Seeking forward by up to 5 ticks just processes the ticks in between. Otherwise the starting point depends on
+     * the seek mode. In full packet mode ({@link #withFullPacketSeek()}) the source is repositioned to the nearest
+     * preceding reset-relevant packets (full packets, string tables, sync) and processing resumes from there; the
+     * result is exact only where the replay's full packets are complete. In snapshot mode ({@link #withSnapshotSeek(int)})
+     * the latest snapshot at or before the target is restored, or the current state is used if the target is ahead of
+     * it, and the ticks up to the target are replayed; the result equals linear playback. A target beyond the last
+     * snapshot is reached by playing forward from the latest snapshot or the current state. In both modes listeners
+     * receive no events for the replayed ticks, only the entity differences after the seek. For a source that cannot
+     * move backwards (e.g. {@link skadistats.clarity.source.InputStreamSource}), only forward seeking is possible.
      *
-     * @param demandedTick the tick to move to
+     * @param demandedTick the tick to move to, must not be negative
+     * @throws IllegalArgumentException if {@code demandedTick} is negative
      * @throws InterruptedException if the calling thread is interrupted, or if the runner thread has terminated
      *                              (its exception, if any, is available via {@link Throwable#getCause()})
      */
     public void seek(int demandedTick) throws InterruptedException {
+        checkDemandedTick(demandedTick);
         lock.lock();
         try {
             this.demandedTick = demandedTick;

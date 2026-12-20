@@ -21,10 +21,10 @@
 
 ## 4. Seek mode and snapshot store
 
-- [ ] 4.1 Runner configuration: seek mode fixed before start, full packet (default) or snapshot with interval
-- [ ] 4.2 In snapshot mode take snapshots at tick end during forward playback (normal and seek replay), always including tick 0, storing reader offset (start of the next packet), tick and loop controller state
-- [ ] 4.2a Verify that the tick-0 snapshot already contains all string tables (in particular `instancebaseline`) on every engine; restore assumes live state and snapshot both have a baseline registry or both lack one. Per-participant snapshot store must allow null snapshot values
-- [ ] 4.3 Add the snapshot starting point; snapshot mode never uses full packets, full packet mode never takes or uses snapshots
+- [x] 4.1 Runner configuration: seek mode fixed before start, full packet (default) or snapshot with interval
+- [x] 4.2 In snapshot mode take snapshots at tick end during forward playback (normal and seek replay), always including tick 0, storing reader offset (start of the next packet), tick and loop controller state
+- [x] 4.2a Verify that the tick-0 snapshot already contains all string tables (in particular `instancebaseline`) on every engine; restore assumes live state and snapshot both have a baseline registry or both lack one. Per-participant snapshot store must allow null snapshot values
+- [x] 4.3 Add the snapshot starting point; snapshot mode never uses full packets, full packet mode never takes or uses snapshots
 
 ## 5. Verification and downstream
 

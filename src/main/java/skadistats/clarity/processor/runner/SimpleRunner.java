@@ -23,7 +23,7 @@ import java.io.IOException;
  */
 public class SimpleRunner extends AbstractFileRunner {
 
-    private final LoopController.Func controllerFunc = upcomingTick -> {
+    private final LoopController.Func controllerFunc = (upcomingTick, offset) -> {
         if (!loopController.isSyncTickSeen()) {
             if (tick == -1) {
                 startNewTick(0);

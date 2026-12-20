@@ -13,9 +13,12 @@ import skadistats.clarity.model.s1.S1CombatLogEntry;
 import skadistats.clarity.model.s1.S1CombatLogIndices;
 import skadistats.clarity.model.s2.S2CombatLogEntry;
 import skadistats.clarity.processor.reader.OnMessage;
+import skadistats.clarity.processor.reader.OnReset;
+import skadistats.clarity.processor.reader.ResetPhase;
 import skadistats.clarity.processor.reader.OnTickEnd;
 import skadistats.clarity.processor.stringtables.StringTables;
 import skadistats.clarity.processor.stringtables.UsesStringTable;
+import skadistats.clarity.wire.shared.demo.proto.Demo;
 import skadistats.clarity.wire.dota.common.proto.DOTACombatLog;
 import skadistats.clarity.wire.dota.common.proto.DOTAUserMessages;
 
@@ -27,7 +30,7 @@ import java.util.List;
  * <p>
  * Source 1 replays deliver entries as {@code dota_combatlog} game events (using the {@code "CombatLogNames"} string
  * table); Source 2 replays as {@code CMsgDOTACombatLogEntry} messages. Entries are collected during a tick and
- * raised at the end of the tick.
+ * raised at the end of the tick. Entries of ticks replayed by a seek, including the target tick, are not raised.
  */
 @Provides({OnCombatLogEntry.class})
 public class CombatLog {
@@ -83,6 +86,14 @@ public class CombatLog {
             stringTables.forName(STRING_TABLE_NAME),
             message
         ));
+    }
+
+    /** Internal: discards the entries collected while a seek replayed ticks without raising events. */
+    @OnReset
+    public void onReset(Demo.CDemoStringTables packet, ResetPhase phase) {
+        if (phase == ResetPhase.COMPLETE) {
+            logEntries.clear();
+        }
     }
 
     /** Internal: raises the collected entries. */

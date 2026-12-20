@@ -136,7 +136,7 @@ public class InputSourceProcessor {
             }
             loopctl:
             while (true) {
-                loopCtl = ctl.doLoopControl(pi.getTick());
+                loopCtl = ctl.doLoopControl(pi.getTick(), offset);
                 switch (loopCtl) {
                     case RESET_START:
                         evReset.raise(null, ResetPhase.START);
@@ -156,6 +156,9 @@ public class InputSourceProcessor {
                             resetFullPacketData = null;
                         }
                         continue loopctl;
+                    case RESET_RESTORE:
+                        ctl.restore();
+                        continue main;
                     case RESET_COMPLETE:
                         evReset.raise(null, ResetPhase.COMPLETE);
                         continue loopctl;
@@ -184,10 +187,11 @@ public class InputSourceProcessor {
                 var message = (Demo.CDemoSendTables) pi.parse();
                 evMessageContainer.raise(Demo.CDemoSendTables.class, message.getData());
             } else if (messageClass == Demo.CDemoFullPacket.class) {
-                if (evFull.isListenedTo() || evReset.isListenedTo()) {
+                var trackFullPacket = ctl.tracksFullPackets() && evReset.isListenedTo();
+                if (evFull.isListenedTo() || trackFullPacket) {
                     var message = (Demo.CDemoFullPacket) pi.parse();
                     evFull.raise(message);
-                    if (evReset.isListenedTo()) {
+                    if (trackFullPacket) {
                         ctl.markResetRelevantPacket(pi.getTick(), pi.getResetRelevantKind(), offset);
                         switch (loopCtl) {
                             case RESET_ACCUMULATE:

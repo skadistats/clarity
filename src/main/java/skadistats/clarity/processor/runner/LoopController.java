@@ -19,12 +19,13 @@ public class LoopController {
         RESET_CLEAR,
         RESET_ACCUMULATE,
         RESET_APPLY,
+        RESET_RESTORE,
         RESET_FORWARD,
         RESET_COMPLETE
     }
 
     public interface Func {
-        Command doLoopControl(int nextTickWithData) throws Exception;
+        Command doLoopControl(int nextTickWithData, int offset) throws Exception;
     }
 
     public LoopController(Func controllerFunc) {
@@ -34,11 +35,20 @@ public class LoopController {
     protected Func controllerFunc;
     protected boolean syncTickSeen = false;
 
-    public Command doLoopControl(int nextTickWithData) throws Exception {
-        return controllerFunc.doLoopControl(nextTickWithData);
+    public Command doLoopControl(int nextTickWithData, int offset) throws Exception {
+        return controllerFunc.doLoopControl(nextTickWithData, offset);
     }
 
     public void markResetRelevantPacket(int tick, ResetRelevantKind kind, int offset) throws IOException {}
+
+    public void restore() throws IOException {}
+
+    /**
+     * @return {@code true} if the controller needs full packets parsed and indexed as reset-relevant packets
+     */
+    public boolean tracksFullPackets() {
+        return false;
+    }
 
     public boolean isSyncTickSeen() {
         return syncTickSeen;

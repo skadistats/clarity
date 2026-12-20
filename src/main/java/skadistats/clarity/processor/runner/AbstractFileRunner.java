@@ -86,7 +86,10 @@ public abstract class AbstractFileRunner extends AbstractRunner implements FileR
         started = true;
     }
 
-    private void checkNotStarted() {
+    /**
+     * @throws IllegalStateException if the run has already been started
+     */
+    protected void checkNotStarted() {
         if (started) {
             throw new IllegalStateException("runner configuration cannot be changed after the run has started");
         }
