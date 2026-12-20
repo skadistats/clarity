@@ -43,6 +43,13 @@
 
 ### Fixes
 
+* The seek completion diff (`StateDifferenceEvaluator`, used for the
+  entity updates after a seek and for an entity recreate) no longer
+  matches field paths below a polymorphic pointer that selects a
+  different serializer in the two states. Such leaves are reported as
+  deleted and added instead of changed, and their vectors are compared
+  against an empty vector instead of reading across states, which could
+  throw or read an unrelated field.
 * The entity updates a seek raises on completion did not announce
   changed vector lengths. A listener that follows vector lengths through
   `OnEntityUpdated` (for example `m_aPlayers` of the Dota team entity, or

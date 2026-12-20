@@ -37,6 +37,15 @@ public class CompositeFieldRoundTripTest {
     public Object[][] impls() {
         return new Object[][]{
             {TestStateFactory.NESTED_ARRAY},
+            {TestStateFactory.TREE_MAP},
+            {TestStateFactory.FLAT},
+        };
+    }
+
+    @DataProvider(name = "fixedPointerImpls")
+    public Object[][] fixedPointerImpls() {
+        return new Object[][]{
+            {TestStateFactory.NESTED_ARRAY},
             {TestStateFactory.FLAT},
         };
     }
@@ -119,7 +128,7 @@ public class CompositeFieldRoundTripTest {
         assertNull(read(st, fp(0)));
     }
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "fixedPointerImpls")
     public void fixedPointerGetAfterSetReturnsFieldSerializer(String impl) {
         var inner = serializer("Inner", named("x", intField()));
         var root = rootField(serializer("S", named("p", pointerField(inner))));
@@ -212,7 +221,7 @@ public class CompositeFieldRoundTripTest {
         assertEquals(read(tgt, fp(0)), 2);
     }
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "fixedPointerImpls")
     public void captureAndApplyReplaysFixedPointerSet(String impl) {
         var inner = serializer("Inner", named("x", intField()));
         var root = rootField(serializer("S", named("p", pointerField(inner))));
@@ -280,7 +289,7 @@ public class CompositeFieldRoundTripTest {
         assertNull(read(tgt, fp(0)));
     }
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "fixedPointerImpls")
     public void captureAndApplyAllReplaysMixedCompositeUpdates(String impl) {
         var inner = serializer("Inner", named("x", intField()));
         var a = serializer("A", named("x", intField()));
@@ -305,4 +314,21 @@ public class CompositeFieldRoundTripTest {
         assertEquals(read(tgt, fp(1)), inner);
         assertEquals(read(tgt, fp(2)), b);
     }
+    @Test(dataProvider = "impls")
+    public void captureAndApplyReplaysPointerSwitchWithVectorResize(String impl) {
+        var a = serializer("A", named("x", intField()));
+        var b = serializer("B", named("v", vectorFieldOf(intField())));
+        var ppf = polymorphicPointerField(a, b);
+        var root = rootField(serializer("S", named("p", ppf)));
+        var src = make(impl, root);
+        var tgt = make(impl, root);
+        switchPolyPtr(src, fp(0), ppf, b);
+        resize(src, fp(0, 0), 2);
+        var fps = new S2FieldPath[]{fp(0), fp(0, 0)};
+        var delta = EntityState.captureChanged(src, fps, 2);
+        EntityState.applyAll(tgt, delta);
+        assertEquals(read(tgt, fp(0)), b);
+        assertEquals(read(tgt, fp(0, 0)), 2);
+    }
+
 }

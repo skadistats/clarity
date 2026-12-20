@@ -61,7 +61,7 @@ public final class S2TreeMapEntityState extends S2EntityState {
         return switch (getFieldForFieldPath(fp)) {
             case PolymorphicPointerField ppf -> switchPointer(fp, ppf.getPointerId(), (Serializer) decoded);
             case FixedPointerField fpf       -> switchFixedPointer(fp, (Serializer) decoded);
-            case VectorField vf              -> trimEntries(fp, (Integer) decoded);
+            case VectorField vf              -> trimEntries(fp, decoded == null ? 0 : (Integer) decoded);
             default                          -> writeValue(fp, decoded);
         };
     }
@@ -143,7 +143,17 @@ public final class S2TreeMapEntityState extends S2EntityState {
         var v = state.get(fp);
         if (v != null) return v;
         if (vectorLengths.containsKey(fp)) return vectorLengths.getInt(fp);
-        return getFieldForFieldPath(fp) instanceof VectorField && hasLiveParent(fp) ? (Object) 0 : null;
+        return switch (getFieldForFieldPath(fp)) {
+            case VectorField vf              -> hasLiveParent(fp) ? (Object) 0 : null;
+            case PolymorphicPointerField ppf -> pointerSerializers[ppf.getPointerId()];
+            case FixedPointerField fpf       -> hasSubEntries(fp) ? fpf.getSerializer() : null;
+            case null, default               -> null;
+        };
+    }
+
+    private boolean hasSubEntries(S2FieldPath fp) {
+        var to = fp.upperBoundForSubtreeAt(fp.last());
+        return !state.subMap(fp, to).isEmpty() || !vectorLengths.subMap(fp, to).isEmpty();
     }
 
     private boolean hasLiveParent(S2FieldPath fp) {
@@ -192,13 +202,7 @@ public final class S2TreeMapEntityState extends S2EntityState {
     }
 
     private void applySlot(SparseStateDelta sd, int i, S2FieldPath fp) {
-        Object value = deltaSlotAsObject(sd, i);
-        if (value == null) return;
-        if (value instanceof Integer count && getFieldForFieldPath(fp) instanceof VectorField) {
-            trimEntries(fp, count);
-        } else {
-            writeValue(fp, value);
-        }
+        write(fp, deltaSlotAsObject(sd, i));
     }
 
     private static Object deltaSlotAsObject(SparseStateDelta sd, int i) {

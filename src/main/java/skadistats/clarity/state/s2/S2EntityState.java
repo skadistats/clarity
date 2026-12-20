@@ -4,10 +4,13 @@ import skadistats.clarity.model.s2.Field;
 import skadistats.clarity.model.s2.FieldType;
 import skadistats.clarity.model.s2.S2FieldPath;
 import skadistats.clarity.model.s2.Serializer;
+import skadistats.clarity.model.s2.field.PolymorphicPointerField;
 import skadistats.clarity.model.s2.field.SerializerField;
 import skadistats.clarity.state.EntityState;
 import skadistats.clarity.state.StateDelta;
 import skadistats.clarity.state.StateMutation;
+
+import java.util.BitSet;
 
 public abstract sealed class S2EntityState implements EntityState
         permits S2FlatEntityState, S2NestedArrayEntityState, S2TreeMapEntityState {
@@ -44,6 +47,27 @@ public abstract sealed class S2EntityState implements EntityState
             if (f == null) return null;
         }
         return f;
+    }
+
+    /** The ids of the pointers that select a different serializer in {@code other}, or null if none does. */
+    public BitSet pointersDifferingFrom(S2EntityState other) {
+        BitSet differing = null;
+        for (var i = 0; i < pointerSerializers.length; i++) {
+            if (pointerSerializers[i] == other.pointerSerializers[i]) continue;
+            if (differing == null) differing = new BitSet();
+            differing.set(i);
+        }
+        return differing;
+    }
+
+    public boolean passesThroughPointer(S2FieldPath fp, BitSet pointerIds) {
+        Field f = rootField;
+        for (int i = 0; i <= fp.last(); i++) {
+            if (f instanceof PolymorphicPointerField ppf && pointerIds.get(ppf.getPointerId())) return true;
+            f = f.getChild(this, fp.get(i));
+            if (f == null) return false;
+        }
+        return false;
     }
 
     public String getNameForFieldPath(S2FieldPath fp) {
