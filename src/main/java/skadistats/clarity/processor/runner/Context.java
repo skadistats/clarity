@@ -13,6 +13,7 @@ import skadistats.clarity.state.s2.FieldLayoutBuilder;
 import skadistats.clarity.state.s2.S2EntityStateType;
 
 import java.lang.annotation.Annotation;
+import java.util.List;
 import java.util.function.Predicate;
 
 /**
@@ -146,6 +147,13 @@ public class Context {
      */
     public <T> T getProcessor(Class<T> processorClass) {
         return executionModel.getProcessor(processorClass);
+    }
+
+    /**
+     * @return the processors taking part in snapshots, in the order they are restored
+     */
+    List<SnapshotSupport> getSnapshotParticipants() {
+        return executionModel.getSnapshotParticipants();
     }
 
     /**

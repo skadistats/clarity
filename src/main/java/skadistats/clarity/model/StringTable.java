@@ -82,6 +82,22 @@ public class StringTable {
                 .collect(Collectors.toList());
     }
 
+    /** Internal to the parser: returns an independent table with the same parameters and contents. */
+    public StringTable copy() {
+        var table = new StringTable(name, maxEntries, userDataFixedSize, userDataSize, userDataSizeBits, flags, varIntBitCounts);
+        table.restoreFrom(this);
+        return table;
+    }
+
+    /** Internal to the parser: replaces the contents of this table with a copy of the contents of {@code source}. */
+    public void restoreFrom(StringTable source) {
+        entries.clear();
+        for (var e : source.entries) {
+            entries.add(new Entry(e.name, e.value));
+        }
+        initialEntries = source.initialEntries;
+    }
+
     /** Internal to the parser: restores the entries remembered by {@code markInitialState}. */
     public void reset() {
         entries.clear();

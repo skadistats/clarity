@@ -12,17 +12,18 @@
 
 ## 3. Snapshot contract and processors
 
-- [ ] 3.1 Add the snapshot interface and let the runner collect implementing processors from the context
-- [ ] 3.2 `Entities`: snapshot/restore of entity states, client frame and entity registry metadata, baseline registry, deferred messages, skipped classes and server ticks, non-transmitted sets (`NonTransmittedSets`) and the inactive-entity bitset
-- [ ] 3.3 String tables: snapshot/restore of table contents; re-raise entry events after restore; clear `PlayerInfo` on restore
-- [ ] 3.4 `Resources`: snapshot/restore of its maps
-- [ ] 3.5 Unit tests: snapshot, mutate live state, restore twice yields identical state; restoring does not change the retained snapshot; for every `EntityState` implementation (S1 and S2), not only `FLAT`
-- [ ] 3.6 Restore order declared by the contract: `PlayerInfo` cleared, string tables, `Entities`, `Resources`; restore never touches `resetCapsule`/`resetInProgress`
+- [x] 3.1 Add the snapshot interface and let the runner collect implementing processors from the context
+- [x] 3.2 `Entities`: snapshot/restore of entity states, client frame and entity registry metadata, baseline registry, deferred messages, skipped classes and server ticks, non-transmitted sets (`NonTransmittedSets`) and the inactive-entity bitset
+- [x] 3.3 String tables: snapshot/restore of table contents; re-raise entry events after restore; clear `PlayerInfo` on restore
+- [x] 3.4 `Resources`: snapshot/restore of its maps
+- [x] 3.5 Unit tests: snapshot, mutate live state, restore twice yields identical state; restoring does not change the retained snapshot; for every `EntityState` implementation (S1 and S2), not only `FLAT`
+- [x] 3.6 Restore order declared by the contract: `PlayerInfo` cleared, string tables, `Entities`, `Resources`; restore never touches `resetCapsule`/`resetInProgress`
 
 ## 4. Seek mode and snapshot store
 
 - [ ] 4.1 Runner configuration: seek mode fixed before start, full packet (default) or snapshot with interval
 - [ ] 4.2 In snapshot mode take snapshots at tick end during forward playback (normal and seek replay), always including tick 0, storing reader offset (start of the next packet), tick and loop controller state
+- [ ] 4.2a Verify that the tick-0 snapshot already contains all string tables (in particular `instancebaseline`) on every engine; restore assumes live state and snapshot both have a baseline registry or both lack one. Per-participant snapshot store must allow null snapshot values
 - [ ] 4.3 Add the snapshot starting point; snapshot mode never uses full packets, full packet mode never takes or uses snapshots
 
 ## 5. Verification and downstream

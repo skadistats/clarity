@@ -174,4 +174,27 @@ public class NonTransmittedSetsTest {
         }
         return b;
     }
+
+    @Test
+    public void snapshotAndRestoreAreIndependentOfLiveState() {
+        var sets = new NonTransmittedSets();
+        var w = new BitWriter();
+        w.record(3, true);
+        sets.apply(10, false, 0, 1, w.data());
+        var snapshot = sets.snapshot();
+
+        var more = new BitWriter();
+        more.record(2, true);
+        assertEquals(sets.apply(12, true, 10, 1, more.data()), bitSet(1, 2));
+        sets.restore(snapshot);
+        assertNull(sets.apply(14, true, 12, 0, new BitWriter().data()));
+        assertEquals(sets.apply(14, true, 10, 0, new BitWriter().data()), bitSet(2));
+
+        assertEquals(snapshot.size(), 1);
+        assertEquals(snapshot.get(10), bitSet(2));
+        sets.restore(snapshot);
+        sets.apply(16, true, 10, 1, more.data());
+        assertEquals(snapshot.get(10), bitSet(2));
+    }
+
 }

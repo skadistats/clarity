@@ -25,6 +25,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,6 +44,7 @@ public class ExecutionModel {
     private final Set<UsagePoint> usagePoints = new HashSet<>();
     private final Map<Class<? extends Annotation>, Set<EventListener>> processedEvents = new HashMap<>();
     private final Map<Class<? extends Annotation>, InitializerMethod> initializers = new HashMap<>();
+    private List<SnapshotSupport> snapshotParticipants = List.of();
 
     public ExecutionModel(Runner runner) {
         this.runner = runner;
@@ -56,6 +58,13 @@ public class ExecutionModel {
     public <T> T getProcessor(Class<T> processorClass) {
         //noinspection unchecked
         return (T) processors.get(processorClass);
+    }
+
+    /**
+     * @return the processors implementing {@link SnapshotSupport}, in restore order; empty before {@link #initialize}
+     */
+    public List<SnapshotSupport> getSnapshotParticipants() {
+        return snapshotParticipants;
     }
 
     public Runner getRunner() {
@@ -197,6 +206,14 @@ public class ExecutionModel {
         }
     }
 
+    private void collectSnapshotParticipants() {
+        snapshotParticipants = processors.values().stream()
+                .filter(SnapshotSupport.class::isInstance)
+                .map(SnapshotSupport.class::cast)
+                .sorted(Comparator.comparing(SnapshotSupport::restoreOrder).thenComparing(p -> p.getClass().getName()))
+                .toList();
+    }
+
     private void bindInvocationPoints(skadistats.clarity.processor.runner.Context context) {
         for (var up : usagePoints) {
             if (up instanceof InvocationPoint) {
@@ -297,6 +314,7 @@ public class ExecutionModel {
 
     public void initialize(skadistats.clarity.processor.runner.Context context) {
         instantiateMissingProcessors();
+        collectSnapshotParticipants();
         bindInvocationPoints(context);
         processInjections();
         callInitializers();

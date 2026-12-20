@@ -26,11 +26,13 @@ import skadistats.clarity.processor.reader.OnReset;
 import skadistats.clarity.processor.reader.ResetPhase;
 import skadistats.clarity.processor.runner.Context;
 import skadistats.clarity.processor.runner.OnInit;
+import skadistats.clarity.processor.runner.SnapshotSupport;
 import skadistats.clarity.processor.sendtables.DTClasses;
 import skadistats.clarity.processor.sendtables.OnDTClassesComplete;
 import skadistats.clarity.processor.sendtables.UsesDTClasses;
 import skadistats.clarity.processor.stringtables.OnStringTableCreated;
 import skadistats.clarity.processor.stringtables.OnStringTableEntry;
+import skadistats.clarity.processor.stringtables.StringTables;
 import skadistats.clarity.state.BaselineRegistry;
 import skadistats.clarity.state.ClientFrame;
 import skadistats.clarity.state.EntityRegistry;
@@ -79,7 +81,7 @@ import java.util.stream.Stream;
         OnEntityUpdatesCompleted.class
 })
 @UsesDTClasses
-public class Entities {
+public class Entities implements SnapshotSupport {
 
     /** Name of the string table holding the per-class instance baselines. */
     public static final String BASELINE_TABLE = "instancebaseline";
@@ -119,6 +121,8 @@ public class Entities {
     private EngineType engineType;
     @Insert
     private DTClasses dtClasses;
+    @Insert
+    private StringTables stringTables;
 
     @InsertEvent
     private OnEntityCreated.Event evCreated;
@@ -269,9 +273,11 @@ public class Entities {
                     if (resetCapsule.isExistent(eIdx)) {
                         if (entity == null || entity.getUid() != resetCapsule.getUid(eIdx)) {
                             var deletedEntity = entityRegistry.get(resetCapsule.getUid(eIdx));
+                            deletedEntity.setActive(false);
                             if (resetCapsule.isActive(eIdx)) {
                                 emitLeftEvent(deletedEntity);
                             }
+                            deletedEntity.setExistent(false);
                             emitDeletedEvent(deletedEntity);
                         }
                     }
@@ -301,6 +307,75 @@ public class Entities {
                 evUpdatesCompleted.raise();
                 break;
         }
+    }
+
+    private record EntitiesSnapshot(
+            ClientFrame.Capsule frame,
+            BaselineRegistry.Snapshot baselines,
+            Int2ObjectSortedMap<CommonNetMessages.CSVCMsg_PacketEntities> deferredMessages,
+            DTClass[] skippedClass,
+            int serverTick,
+            int entitiesServerTick,
+            Int2ObjectSortedMap<BitSet> nonTransmittedSets,
+            BitSet inactiveEntities
+    ) {
+    }
+
+    /** Copies the entity table, baselines, deferred messages, skipped classes, server ticks, non-transmitted sets and the inactive set; to be taken at tick end. */
+    @Override
+    public Object snapshot() {
+        return new EntitiesSnapshot(
+                entities.createCapsule(),
+                baselineRegistry != null ? baselineRegistry.snapshot() : null,
+                new Int2ObjectAVLTreeMap<>(deferredMessages),
+                skippedClass.clone(),
+                serverTick,
+                entitiesServerTick,
+                nonTransmittedSets.snapshot(),
+                (BitSet) inactiveEntities.clone()
+        );
+    }
+
+    /**
+     * Reinstalls a snapshot into the persistent {@link Entity} objects, which are looked up by uid and
+     * keep their identity. Raises no events. Leaves the seek control state ({@code resetInProgress},
+     * {@code resetCapsule}) untouched.
+     */
+    @Override
+    public void restore(Object snapshot) {
+        var s = (EntitiesSnapshot) snapshot;
+        var frame = new ClientFrame(entityCount);
+        var capsule = s.frame;
+        for (var eIdx = 0; eIdx < entityCount; eIdx++) {
+            if (!capsule.isExistent(eIdx)) {
+                continue;
+            }
+            var entity = entityRegistry.get(capsule.getUid(eIdx));
+            entity.setState(copyState(capsule.getState(eIdx)));
+            entity.setExistent(true);
+            entity.setActive(capsule.isActive(eIdx));
+            entity.setSpawnGroupHandle(capsule.getSpawnGroupHandle(eIdx));
+            frame.setEntity(entity);
+        }
+        entities = frame;
+        if (s.baselines != null) {
+            baselineRegistry.restore(s.baselines, stringTables.forName(BASELINE_TABLE));
+        } else {
+            baselineRegistry = null;
+        }
+        deferredMessages.clear();
+        deferredMessages.putAll(s.deferredMessages);
+        System.arraycopy(s.skippedClass, 0, skippedClass, 0, entityCount);
+        serverTick = s.serverTick;
+        entitiesServerTick = s.entitiesServerTick;
+        nonTransmittedSets.restore(s.nonTransmittedSets);
+        inactiveEntities.clear();
+        inactiveEntities.or(s.inactiveEntities);
+    }
+
+    @Override
+    public RestoreOrder restoreOrder() {
+        return RestoreOrder.ENTITIES;
     }
 
     private void emitCompleteEntityChangeUpdatedEvents(EntityState oldState, Entity entity) {

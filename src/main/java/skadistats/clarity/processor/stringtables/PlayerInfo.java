@@ -8,6 +8,7 @@ import skadistats.clarity.event.Provides;
 import skadistats.clarity.model.EngineId;
 import skadistats.clarity.model.StringTable;
 import skadistats.clarity.model.cs.PlayerInfoType;
+import skadistats.clarity.processor.runner.SnapshotSupport;
 
 import java.util.Map;
 import java.util.TreeMap;
@@ -21,7 +22,7 @@ import java.util.TreeMap;
  */
 @Provides(value = {UsesPlayerInfo.class, OnPlayerInfo.class}, engine = { EngineId.CSGO, EngineId.CS2})
 @UsesStringTable("userinfo")
-public class PlayerInfo {
+public class PlayerInfo implements SnapshotSupport {
 
     @Insert
     private EngineType engineType;
@@ -60,6 +61,35 @@ public class PlayerInfo {
             playerInfos.put(i, current);
         }
         evPlayerInfo.raise(i, current);
+    }
+
+    @Override
+    public Object snapshot() {
+        return new TreeMap<>(playerInfos);
+    }
+
+    /**
+     * Runs after the string tables are restored: their re-raised {@code "userinfo"} entries have already raised
+     * {@link OnPlayerInfo} for every changed entry. Removes the entries the snapshot does not hold and raises
+     * {@code (index, null)} for each.
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public void restore(Object snapshot) {
+        var restored = (Map<Integer, PlayerInfoType>) snapshot;
+        var it = playerInfos.keySet().iterator();
+        while (it.hasNext()) {
+            var i = it.next();
+            if (!restored.containsKey(i)) {
+                it.remove();
+                evPlayerInfo.raise(i, null);
+            }
+        }
+    }
+
+    @Override
+    public RestoreOrder restoreOrder() {
+        return RestoreOrder.OTHER;
     }
 
     /**

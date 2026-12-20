@@ -11,6 +11,7 @@ import skadistats.clarity.model.StringTable;
 import skadistats.clarity.processor.reader.OnMessage;
 import skadistats.clarity.processor.reader.OnReset;
 import skadistats.clarity.processor.reader.ResetPhase;
+import skadistats.clarity.processor.runner.SnapshotSupport;
 import skadistats.clarity.wire.shared.demo.proto.Demo;
 
 import java.util.ArrayList;
@@ -22,7 +23,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /** Base class of the engine specific string table emitters; internal. */
-public class BaseStringTableEmitter {
+public class BaseStringTableEmitter implements SnapshotSupport {
 
     protected static final int MAX_NAME_LENGTH = BitStream.MAX_STRING_LENGTH;
 
@@ -100,10 +101,7 @@ public class BaseStringTableEmitter {
                 var tt = resetStringTables.get(table.getName());
                 if (tt != null) {
                     applyFullStringTables(table, tt);
-                    for (var i = 0; i < table.getEntryCount(); i++) {
-                        queueUpdateEntryEvent(table, i, table.getNameByIndex(i), table.getValueByIndex(i));
-                    }
-                    raiseUpdateEntryEvents();
+                    raiseEntryEventsForAllEntries(table);
                 }
             }
         }
@@ -117,11 +115,39 @@ public class BaseStringTableEmitter {
                 continue;
             }
             applyFullStringTables(table, tt);
-            for (var i = 0; i < table.getEntryCount(); i++) {
-                queueUpdateEntryEvent(table, i, table.getNameByIndex(i), table.getValueByIndex(i));
-            }
-            raiseUpdateEntryEvents();
+            raiseEntryEventsForAllEntries(table);
         }
+    }
+
+    private void raiseEntryEventsForAllEntries(StringTable table) {
+        for (var i = 0; i < table.getEntryCount(); i++) {
+            queueUpdateEntryEvent(table, i, table.getNameByIndex(i), table.getValueByIndex(i));
+        }
+        raiseUpdateEntryEvents();
+    }
+
+    @Override
+    public Object snapshot() {
+        return new Snapshot(numTables, stringTables.snapshot());
+    }
+
+    /** Installs the snapshot's tables, then raises the entry events of all their entries, as a full table reset does. */
+    @Override
+    public void restore(Object snapshot) {
+        var s = (Snapshot) snapshot;
+        numTables = s.numTables;
+        stringTables.restore(s.tables);
+        for (var table : stringTables.byName.values()) {
+            raiseEntryEventsForAllEntries(table);
+        }
+    }
+
+    @Override
+    public RestoreOrder restoreOrder() {
+        return RestoreOrder.STRING_TABLES;
+    }
+
+    private record Snapshot(int numTables, Map<Integer, StringTable> tables) {
     }
 
     private void applyFullStringTables(StringTable table, Demo.CDemoStringTables.table_t tt) {

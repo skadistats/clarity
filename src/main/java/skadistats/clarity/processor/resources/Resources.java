@@ -8,6 +8,7 @@ import skadistats.clarity.io.Util;
 import skadistats.clarity.io.bitstream.BitStream;
 import skadistats.clarity.model.EngineId;
 import skadistats.clarity.processor.reader.OnMessage;
+import skadistats.clarity.processor.runner.SnapshotSupport;
 import skadistats.clarity.util.LZSS;
 import skadistats.clarity.util.MurmurHash;
 import skadistats.clarity.wire.shared.demo.proto.DemoNetMessages;
@@ -30,7 +31,7 @@ import java.util.Map;
  * Resource handles are 64-bit MurmurHash values of the full resource path.
  */
 @Provides(value = {UsesResources.class}, engine = {EngineId.DOTA_S2, EngineId.CS2, EngineId.DEADLOCK})
-public class Resources {
+public class Resources implements SnapshotSupport {
 
     /*
         BIG thanks to Robin Dietrich (https://github.com/invokr/) for finding out how to map a resource path to a
@@ -64,6 +65,41 @@ public class Resources {
         gameSessionManifest = null;
         spawnGroupManifests.clear();
         resourceHandles.clear();
+    }
+
+    @Override
+    public Object snapshot() {
+        var manifests = new HashMap<Integer, SpawnGroupManifest>();
+        spawnGroupManifests.forEach((handle, m) -> manifests.put(handle, copyOf(m)));
+        return new Snapshot(new HashMap<>(dirs), new HashMap<>(exts), gameSessionManifest, manifests, new HashMap<>(resourceHandles));
+    }
+
+    @Override
+    public void restore(Object snapshot) {
+        var s = (Snapshot) snapshot;
+        dirs.clear();
+        dirs.putAll(s.dirs);
+        exts.clear();
+        exts.putAll(s.exts);
+        gameSessionManifest = s.gameSessionManifest;
+        spawnGroupManifests.clear();
+        s.spawnGroupManifests.forEach((handle, m) -> spawnGroupManifests.put(handle, copyOf(m)));
+        resourceHandles.clear();
+        resourceHandles.putAll(s.resourceHandles);
+    }
+
+    @Override
+    public RestoreOrder restoreOrder() {
+        return RestoreOrder.OTHER;
+    }
+
+    private SpawnGroupManifest copyOf(SpawnGroupManifest source) {
+        var m = new SpawnGroupManifest();
+        m.spawnGroupHandle = source.spawnGroupHandle;
+        m.creationSequence = source.creationSequence;
+        m.incomplete = source.incomplete;
+        ((Manifest) m).entries.addAll(((Manifest) source).entries);
+        return m;
     }
 
     /** Internal: resets all state and reads the game session manifest. */
@@ -243,6 +279,15 @@ public class Resources {
         public boolean isIncomplete() {
             return incomplete;
         }
+    }
+
+    private record Snapshot(
+            Map<Long, String> dirs,
+            Map<Long, String> exts,
+            GameSessionManifest gameSessionManifest,
+            Map<Integer, SpawnGroupManifest> spawnGroupManifests,
+            Map<Long, Entry> resourceHandles
+    ) {
     }
 
     /** Manifest sent with the server info. */

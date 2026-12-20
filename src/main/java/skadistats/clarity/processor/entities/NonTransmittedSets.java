@@ -52,6 +52,23 @@ final class NonTransmittedSets {
         release(sets);
     }
 
+    Int2ObjectSortedMap<BitSet> snapshot() {
+        Int2ObjectSortedMap<BitSet> copy = new Int2ObjectAVLTreeMap<>();
+        for (var e : sets.int2ObjectEntrySet()) {
+            copy.put(e.getIntKey(), (BitSet) e.getValue().clone());
+        }
+        return copy;
+    }
+
+    void restore(Int2ObjectSortedMap<BitSet> snapshot) {
+        release(sets);
+        for (var e : snapshot.int2ObjectEntrySet()) {
+            var set = acquire();
+            set.or(e.getValue());
+            sets.put(e.getIntKey(), set);
+        }
+    }
+
     private BitSet acquire() {
         var set = spare.poll();
         if (set == null) {

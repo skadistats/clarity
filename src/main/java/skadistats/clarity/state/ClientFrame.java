@@ -36,18 +36,25 @@ public class ClientFrame {
 
         private final long[] uid;
         private final boolean[] active;
+        private final int[] spawnGroupHandle;
         private final EntityState[] state;
 
         private Capsule(ClientFrame frame) {
             var size = frame.getSize();
             uid = new long[size];
             active = new boolean[size];
+            spawnGroupHandle = new int[size];
             state = new EntityState[size];
             for (var i = 0; i < size; i++) {
                 var e = frame.entity[i];
-                uid[i] = e != null ? e.getUid() : -1L;
-                active[i] = e != null && e.isActive();
-                state[i] = e != null ? e.getState().copy() : null;
+                if (e == null) {
+                    uid[i] = -1L;
+                    continue;
+                }
+                uid[i] = e.getUid();
+                active[i] = e.isActive();
+                spawnGroupHandle[i] = e.getSpawnGroupHandle();
+                state[i] = e.getState().copy();
             }
         }
 
@@ -61,6 +68,10 @@ public class ClientFrame {
 
         public long getUid(int eIdx) {
             return uid[eIdx];
+        }
+
+        public int getSpawnGroupHandle(int eIdx) {
+            return spawnGroupHandle[eIdx];
         }
 
         public EntityState getState(int eIdx) {

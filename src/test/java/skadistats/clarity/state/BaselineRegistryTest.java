@@ -2,6 +2,7 @@ package skadistats.clarity.state;
 
 import org.testng.annotations.Test;
 import skadistats.clarity.model.StringTable;
+import skadistats.clarity.protobuf.ByteString;
 import skadistats.clarity.state.s2.S2TreeMapEntityState;
 
 import static org.testng.Assert.assertEquals;
@@ -18,9 +19,12 @@ public class BaselineRegistryTest {
     private static final int CLASS_A = 10;
     private static final int CLASS_B = 11;
 
+    private static StringTable table() {
+        return new StringTable("instancebaseline", 64, false, 0, 0, 0, false);
+    }
+
     private static BaselineRegistry registry() {
-        var table = new StringTable("instancebaseline", 64, false, 0, 0, 0, false);
-        return new BaselineRegistry(table, 16);
+        return new BaselineRegistry(table(), 16);
     }
 
     private static EntityState state() {
@@ -72,6 +76,65 @@ public class BaselineRegistryTest {
         assertEquals(r.getClassBaselineIndex(CLASS_A, ENTITY), 3);
         r.clearEntityAlternateBaselineIndex(ENTITY);
         assertNull(r.getEntityBaselineState(ENTITY, 1, CLASS_A));
+    }
+
+    @Test
+    public void snapshotIsIndependentOfLaterChanges() {
+        var table = table();
+        var r = new BaselineRegistry(table, 16);
+        var s = state();
+        r.updateClassBaselineIndex(CLASS_A, 4);
+        r.setClassBaselineState(4, s);
+        r.updateEntityBaseline(0, ENTITY, CLASS_A, s);
+        r.updateEntityAlternateBaselineIndex(ENTITY, 3);
+        var snapshot = r.snapshot();
+
+        r.updateClassBaselineIndex(CLASS_A, 9);
+        r.markClassBaselineDirty(4);
+        r.clearEntityAlternateBaselineIndex(ENTITY);
+        r.updateEntityBaseline(0, ENTITY, CLASS_B, state());
+        r.restore(snapshot, table);
+
+        assertEquals(r.getClassBaselineIndex(CLASS_A, 0), 4);
+        assertEquals(r.getClassBaselineIndex(CLASS_A, ENTITY), 3);
+        assertSame(r.getClassBaselineState(4), s);
+        r.clearEntityAlternateBaselineIndex(ENTITY);
+        assertSame(r.getEntityBaselineState(ENTITY, 1, CLASS_A), s);
+    }
+
+    @Test
+    public void restoreDoesNotChangeSnapshot() {
+        var table = table();
+        var r = new BaselineRegistry(table, 16);
+        var s = state();
+        r.updateClassBaselineIndex(CLASS_A, 4);
+        r.updateEntityBaseline(0, ENTITY, CLASS_A, s);
+        var snapshot = r.snapshot();
+
+        r.restore(snapshot, table);
+        r.updateClassBaselineIndex(CLASS_A, 9);
+        r.clearEntityBaselines();
+        r.restore(snapshot, table);
+        r.clear();
+        r.restore(snapshot, table);
+
+        assertEquals(snapshot.classBaselineIdx()[CLASS_A], 4);
+        assertSame(snapshot.entityBaselineStateCache()[2 * ENTITY + 1], s);
+        assertEquals(r.getClassBaselineIndex(CLASS_A, 0), 4);
+        assertSame(r.getEntityBaselineState(ENTITY, 1, CLASS_A), s);
+    }
+
+    @Test
+    public void restoreRebindsBaselineTable() {
+        var oldTable = table();
+        var r = new BaselineRegistry(oldTable, 16);
+        var snapshot = r.snapshot();
+
+        var newTable = table();
+        newTable.addEntry("3", ByteString.copyFromUtf8("data"));
+        r.restore(snapshot, newTable);
+
+        assertEquals(r.getClassBaselineData(0), ByteString.copyFromUtf8("data"));
     }
 
 }
