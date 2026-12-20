@@ -20,10 +20,12 @@
   default: seeks start from the last full packet before the target. It
   is fast, but only as exact as the replay's full packets: measured
   inexact on CS2 and Deadlock entities and on Dota and Deadlock string
-  tables, exact on CS:GO. `Resources` cannot be rebuilt from full
-  packets, so its spawn group manifests can be incomplete after a forward
-  seek and stale after a backward seek. The mode is fixed before
-  `runWith`.
+  tables. CS:GO replays have no full packets, so there every seek
+  backwards replays from the start of the replay: exact, but slow, and
+  the snapshot mode is the better choice for CS:GO. `Resources` cannot
+  be rebuilt from full packets, so its spawn group manifests can be
+  incomplete after a forward seek and stale after a backward seek. The
+  mode is fixed before `runWith`.
 * `SnapshotSupport`: processors that keep state across ticks implement
   it (`snapshot()`, `restore(Object)`, `restoreOrder()`) so that snapshot
   seeks roll their state back. `Entities`, the string tables,
