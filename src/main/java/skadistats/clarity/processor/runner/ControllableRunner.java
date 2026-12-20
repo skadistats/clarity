@@ -233,20 +233,15 @@ public class ControllableRunner extends AbstractFileRunner {
         if (resetRelevantPackets.tailSet(wanted, true).size() == 0) {
             var basePos = resetRelevantPackets.floor(wanted);
             source.setPosition(basePos.getOffset());
-            var lastFullFoundAtTick = basePos.getTick();
             try {
                 while (true) {
                     var at = source.getPosition();
                     var pi = engineType.getNextPacketInstance(source);
                     var pp = newResetRelevantPacketPosition(pi.getTick(), pi.getResetRelevantKind(), at);
                     if (pp != null) {
-                        lastFullFoundAtTick = pp.getTick();
                         addResetRelevant(pp);
                     }
                     if (pi.getTick() >= wantedTick) {
-                        break;
-                    }
-                    if (pi.getTick() >= lastFullFoundAtTick + engineType.getExpectedFullPacketInterval() + 100) {
                         break;
                     }
                     pi.skip();

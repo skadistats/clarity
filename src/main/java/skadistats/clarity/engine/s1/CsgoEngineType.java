@@ -48,11 +48,6 @@ public class CsgoEngineType extends AbstractEngineType<CsgoClarityMessages.CsgoD
     }
 
     @Override
-    public Integer getExpectedFullPacketInterval() {
-        return null;
-    }
-
-    @Override
     public boolean shouldHandleDeletions(BitStream bs) {
         return false;
     }

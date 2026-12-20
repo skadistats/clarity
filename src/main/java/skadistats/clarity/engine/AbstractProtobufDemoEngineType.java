@@ -47,11 +47,6 @@ public abstract class AbstractProtobufDemoEngineType extends AbstractEngineType<
         return true;
     }
 
-    @Override
-    public Integer getExpectedFullPacketInterval() {
-        return 1800;
-    }
-
     public int determineLastTick(Source source) throws IOException {
         var backup = source.getPosition();
         source.setPosition(8);

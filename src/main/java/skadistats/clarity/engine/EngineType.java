@@ -74,10 +74,6 @@ public interface EngineType {
      * @return true if seeking backwards can use full packets (all engines except CS:GO)
      */
     boolean isFullPacketSeekAllowed();
-    /**
-     * @return the expected tick distance between full packets, or {@code null} if the engine has none (CS:GO)
-     */
-    Integer getExpectedFullPacketInterval();
 
     /**
      * @return the message class for an embedded packet kind
