@@ -50,9 +50,10 @@ import java.util.function.Consumer;
  * It is fast, even to the end of the replay without playing it, but only as exact as the replay's full packets.
  * Measured against linear playback, it is inexact on Deadlock and CS2 entities (their full packets omit fields, and
  * on Deadlock inactive entities) and on Dota and Deadlock string tables, and on old Dota replays it misses inactive
- * entities. It was exact on CS:GO in our tests, and on recent Dota entities. {@code Resources} is not reset by
- * full packet seeks, so a backward seek on Dota with it attached can fail with
- * {@code CNETMsg_SpawnGroup_Load for an already existing handle}. No snapshots are taken.</li>
+ * entities. It was exact on CS:GO in our tests, and on recent Dota entities. {@code Resources} cannot be rebuilt
+ * from a full packet: it keeps its state across the seek and applies spawn group messages leniently while the
+ * seek replays, so its spawn group manifests can be incomplete after a forward seek and stale after a backward
+ * seek. No snapshots are taken.</li>
  * <li>{@link #withSnapshotSeek(int)}: the runner snapshots the state of all processors implementing
  * {@link SnapshotSupport} during forward playback and a seek starts from the latest snapshot at or before the
  * target. The result equals linear playback; this was exact on Dota, CS2, Deadlock and CS:GO in our tests. A

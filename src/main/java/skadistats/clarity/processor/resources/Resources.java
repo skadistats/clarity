@@ -8,9 +8,12 @@ import skadistats.clarity.io.Util;
 import skadistats.clarity.io.bitstream.BitStream;
 import skadistats.clarity.model.EngineId;
 import skadistats.clarity.processor.reader.OnMessage;
+import skadistats.clarity.processor.reader.OnReset;
+import skadistats.clarity.processor.reader.ResetPhase;
 import skadistats.clarity.processor.runner.SnapshotSupport;
 import skadistats.clarity.util.LZSS;
 import skadistats.clarity.util.MurmurHash;
+import skadistats.clarity.wire.shared.demo.proto.Demo;
 import skadistats.clarity.wire.shared.demo.proto.DemoNetMessages;
 import skadistats.clarity.wire.shared.s2.proto.S2NetworkBaseTypes;
 
@@ -44,6 +47,7 @@ public class Resources implements SnapshotSupport {
     private GameSessionManifest gameSessionManifest;
     private final Map<Integer, SpawnGroupManifest> spawnGroupManifests = new HashMap<>();
     private final Map<Long, Entry> resourceHandles = new HashMap<>();
+    private boolean replayingFromPackets;
 
     /**
      * @return the manifest sent with the server info, or {@code null} if no server info was seen yet
@@ -102,6 +106,20 @@ public class Resources implements SnapshotSupport {
         return m;
     }
 
+    /**
+     * Internal: tracks full packet seeks. The spawn group messages before a full packet are not replayed and the ones after it
+     * may have been seen already, so the state is kept and spawn group messages are applied leniently until the
+     * reset completes.
+     */
+    @OnReset
+    public void onReset(Demo.CDemoStringTables packet, ResetPhase phase) {
+        if (phase == ResetPhase.CLEAR) {
+            replayingFromPackets = true;
+        } else if (phase == ResetPhase.COMPLETE) {
+            replayingFromPackets = false;
+        }
+    }
+
     /** Internal: resets all state and reads the game session manifest. */
     @OnMessage(DemoNetMessages.CSVCMsg_ServerInfo.class)
     public void onServerInfo(DemoNetMessages.CSVCMsg_ServerInfo message) throws IOException {
@@ -110,10 +128,10 @@ public class Resources implements SnapshotSupport {
         addManifestData(gameSessionManifest, message.getGameSessionManifest());
     }
 
-    /** Internal: registers a new spawn group manifest. */
+    /** Internal: registers a new spawn group manifest, replacing an existing one with the same handle during a full packet seek. */
     @OnMessage(S2NetworkBaseTypes.CNETMsg_SpawnGroup_Load.class)
     public void onLoad(S2NetworkBaseTypes.CNETMsg_SpawnGroup_Load message) throws IOException {
-        if (spawnGroupManifests.containsKey(message.getSpawngrouphandle())) {
+        if (!replayingFromPackets && spawnGroupManifests.containsKey(message.getSpawngrouphandle())) {
             throw new ClarityException("CNETMsg_SpawnGroup_Load for an already existing handle: %d", message.getSpawngrouphandle());
         }
         var m = new SpawnGroupManifest();
@@ -125,11 +143,14 @@ public class Resources implements SnapshotSupport {
         addManifestData(m, message.getSpawngroupmanifest());
     }
 
-    /** Internal: adds entries to an existing spawn group manifest. */
+    /** Internal: adds entries to an existing spawn group manifest; unknown handles are ignored during a full packet seek. */
     @OnMessage(S2NetworkBaseTypes.CNETMsg_SpawnGroup_ManifestUpdate.class)
     public void onManifestUpdate(S2NetworkBaseTypes.CNETMsg_SpawnGroup_ManifestUpdate message) throws IOException {
         var m = spawnGroupManifests.get(message.getSpawngrouphandle());
         if (m == null) {
+            if (replayingFromPackets) {
+                return;
+            }
             throw new ClarityException("CNETMsg_SpawnGroup_ManifestUpdate for an unknown handle: %d", message.getSpawngrouphandle());
         }
 

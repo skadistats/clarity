@@ -20,10 +20,10 @@
   default: seeks start from the last full packet before the target. It
   is fast, but only as exact as the replay's full packets: measured
   inexact on CS2 and Deadlock entities and on Dota and Deadlock string
-  tables, exact on CS:GO. `Resources` is not reset by full packet seeks,
-  and a backward seek on Dota with it attached can fail with
-  `CNETMsg_SpawnGroup_Load for an already existing handle`. The mode is
-  fixed before `runWith`.
+  tables, exact on CS:GO. `Resources` cannot be rebuilt from full
+  packets, so its spawn group manifests can be incomplete after a forward
+  seek and stale after a backward seek. The mode is fixed before
+  `runWith`.
 * `SnapshotSupport`: processors that keep state across ticks implement
   it (`snapshot()`, `restore(Object)`, `restoreOrder()`) so that snapshot
   seeks roll their state back. `Entities`, the string tables,
@@ -43,6 +43,13 @@
 
 ### Fixes
 
+* `Resources` no longer kills the runner thread on a full packet seek
+  (`CNETMsg_SpawnGroup_ManifestUpdate for an unknown handle`,
+  `CNETMsg_SpawnGroup_Load for an already existing handle`, seen on Dota
+  since 5.0.2). It takes part in the reset: it keeps its state, a spawn
+  group load replaces an existing manifest and a manifest update for an
+  unknown handle is ignored while a seek replays. Linear playback still
+  fails on such messages.
 * Full packet seeks scanned for full packets only up to 1800 ticks (plus
   100) past the last one found. CS2 and Deadlock write them every 3840
   ticks, so a seek into unindexed territory started from a much older
