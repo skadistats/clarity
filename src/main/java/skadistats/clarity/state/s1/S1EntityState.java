@@ -2,12 +2,21 @@ package skadistats.clarity.state.s1;
 
 import skadistats.clarity.io.bitstream.BitStream;
 import skadistats.clarity.io.decoder.Decoder;
+import skadistats.clarity.model.FieldPath;
 import skadistats.clarity.model.s1.S1FieldPath;
 import skadistats.clarity.state.EntityState;
 import skadistats.clarity.state.StateDelta;
 import skadistats.clarity.state.StateMutation;
 
+import java.util.Collections;
+import java.util.Iterator;
+
 public sealed interface S1EntityState extends EntityState permits S1FlatEntityState, S1ObjectArrayEntityState {
+
+    @Override
+    default Iterator<FieldPath> vectorLengthPathIterator() {
+        return Collections.emptyIterator();
+    }
 
     <T> T getValueForFieldPath(S1FieldPath fp);
 

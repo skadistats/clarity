@@ -1,5 +1,6 @@
 package skadistats.clarity.state.s2;
 
+import it.unimi.dsi.fastutil.objects.Object2IntAVLTreeMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectAVLTreeMap;
 import skadistats.clarity.model.FieldPath;
 import skadistats.clarity.model.s2.S2FieldPath;
@@ -18,15 +19,18 @@ import java.util.Iterator;
 public final class S2TreeMapEntityState extends S2EntityState {
 
     private final Object2ObjectAVLTreeMap<S2FieldPath, Object> state;
+    private final Object2IntAVLTreeMap<S2FieldPath> vectorLengths;
 
     public S2TreeMapEntityState(SerializerField field, int pointerCount) {
         super(field, pointerCount);
         state = new Object2ObjectAVLTreeMap<>();
+        vectorLengths = new Object2IntAVLTreeMap<>();
     }
 
     private S2TreeMapEntityState(S2TreeMapEntityState other) {
         super(other);
         state = other.state.clone();
+        vectorLengths = other.vectorLengths.clone();
     }
 
     @Override
@@ -37,8 +41,14 @@ public final class S2TreeMapEntityState extends S2EntityState {
 
     @Override
     @SuppressWarnings("unchecked")
+    public Iterator<FieldPath> vectorLengthPathIterator() {
+        return (Iterator<FieldPath>) (Iterator<?>) vectorLengths.keySet().iterator();
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
     public <T> T getValueForFieldPath(S2FieldPath fp) {
-        return (T) state.get(fp);
+        return (T) getObject(fp);
     }
 
     @Override
@@ -89,6 +99,8 @@ public final class S2TreeMapEntityState extends S2EntityState {
     private boolean trimEntries(S2FieldPath fp, int count) {
         var from = fp.childAt(count);
         var to = fp.upperBoundForSubtreeAt(fp.last());
+        vectorLengths.subMap(from, to).clear();
+        if (count != 0 || vectorLengths.containsKey(fp)) vectorLengths.put(fp, count);
         var sub = state.subMap(from, to);
         if (!sub.isEmpty()) {
             sub.clear();
@@ -99,6 +111,7 @@ public final class S2TreeMapEntityState extends S2EntityState {
 
     private boolean clearSubEntries(S2FieldPath fp) {
         var to = fp.upperBoundForSubtreeAt(fp.last());
+        vectorLengths.subMap(fp, to).clear();
         var sub = state.subMap(fp, to);
         if (!sub.isEmpty()) {
             sub.clear();
@@ -110,7 +123,7 @@ public final class S2TreeMapEntityState extends S2EntityState {
     @Override
     public int getInt(S2FieldPath fp) {
         Object v = state.get(fp);
-        return v instanceof Integer i ? i : 0;
+        return v instanceof Integer i ? i : vectorLengths.getInt(fp);
     }
 
     @Override
@@ -127,7 +140,20 @@ public final class S2TreeMapEntityState extends S2EntityState {
 
     @Override
     public Object getObject(S2FieldPath fp) {
-        return state.get(fp);
+        var v = state.get(fp);
+        if (v != null) return v;
+        if (vectorLengths.containsKey(fp)) return vectorLengths.getInt(fp);
+        return getFieldForFieldPath(fp) instanceof VectorField && hasLiveParent(fp) ? (Object) 0 : null;
+    }
+
+    private boolean hasLiveParent(S2FieldPath fp) {
+        var last = fp.last();
+        if (last == 0) return true;
+        var parentIndices = new int[last];
+        for (var i = 0; i < last; i++) parentIndices[i] = fp.get(i);
+        var parent = S2FieldPath.of(parentIndices);
+        var to = parent.upperBoundForSubtreeAt(last - 1);
+        return !state.subMap(parent, to).isEmpty() || !vectorLengths.subMap(parent, to).isEmpty();
     }
 
     @Override
@@ -135,7 +161,7 @@ public final class S2TreeMapEntityState extends S2EntityState {
         var delta = new SparseStateDelta(num, true);
         for (var i = 0; i < num; i++) {
             var fp = fps[i];
-            Object v = state.get(fp);
+            Object v = getObject(fp);
             if (v == null) delta.putEmpty(i, fp);
             else delta.putObject(i, fp, v);
         }
@@ -168,7 +194,11 @@ public final class S2TreeMapEntityState extends S2EntityState {
     private void applySlot(SparseStateDelta sd, int i, S2FieldPath fp) {
         Object value = deltaSlotAsObject(sd, i);
         if (value == null) return;
-        writeValue(fp, value);
+        if (value instanceof Integer count && getFieldForFieldPath(fp) instanceof VectorField) {
+            trimEntries(fp, count);
+        } else {
+            writeValue(fp, value);
+        }
     }
 
     private static Object deltaSlotAsObject(SparseStateDelta sd, int i) {

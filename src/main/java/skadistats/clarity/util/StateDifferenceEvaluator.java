@@ -8,36 +8,22 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * Compares two states of the same entity class. Leaf fields that exist in only
+ * one state are reported as added or deleted, leaf fields with a differing value
+ * as changed. A vector whose length differs is reported as changed at its length
+ * path, as the parser does when it applies a resize; a vector without a length
+ * counts as empty. Vectors below an element or pointer the current state no
+ * longer has are not reported, and never cause a deletion on their own.
+ */
 public abstract class StateDifferenceEvaluator {
 
     private final EntityState prevState;
     private final EntityState curState;
-    private final Iterator<FieldPath> prevIter;
-    private final Iterator<FieldPath> curIter;
-    private FieldPath prev = null;
-    private FieldPath cur = null;
 
     public StateDifferenceEvaluator(EntityState prevState, EntityState curState) {
         this.prevState = prevState;
         this.curState = curState;
-        this.prevIter = prevState.fieldPathIterator();
-        this.curIter = curState.fieldPathIterator();
-    }
-
-    private void advancePrev() {
-        prev = prevIter.hasNext() ? prevIter.next() : null;
-    }
-
-    private void advanceCur() {
-        cur = curIter.hasNext() ? curIter.next() : null;
-    }
-
-    private boolean prevHigher() {
-        return cur != null && (prev == null || FieldPathUtil.compare(prev, cur) > 0);
-    }
-
-    private boolean curHigher() {
-        return prev != null && (cur == null || FieldPathUtil.compare(cur, prev) > 0);
     }
 
     protected abstract void onPropertiesDeleted(List<FieldPath> fieldPaths);
@@ -47,35 +33,79 @@ public abstract class StateDifferenceEvaluator {
     protected abstract void onPropertyChanged(FieldPath fieldPath);
 
     public void work() {
-        advancePrev();
-        advanceCur();
-        while (true) {
-            if (Objects.equals(prev, cur)) {
-                if (prev == null) break;
+        diffFields();
+        diffVectorLengths();
+    }
+
+    private void diffFields() {
+        var prev = new Cursor(prevState.fieldPathIterator());
+        var cur = new Cursor(curState.fieldPathIterator());
+        while (prev.fieldPath != null || cur.fieldPath != null) {
+            var order = Cursor.compare(prev, cur);
+            if (order == 0) {
+                var fp = prev.fieldPath;
                 if (!Objects.equals(
-                        EntityState.getValueForFieldPath(prevState, prev),
-                        EntityState.getValueForFieldPath(curState, prev)
-                )) onPropertyChanged(prev);
-                advancePrev();
-                advanceCur();
-            } else if (prevHigher()) {
-                List<FieldPath> akku = new ArrayList<>();
+                        EntityState.getValueForFieldPath(prevState, fp),
+                        EntityState.getValueForFieldPath(curState, fp)
+                )) onPropertyChanged(fp);
+                prev.advance();
+                cur.advance();
+            } else if (order > 0) {
+                var akku = new ArrayList<FieldPath>();
                 do {
-                    akku.add(cur);
-                    advanceCur();
-                } while (prevHigher());
+                    akku.add(cur.fieldPath);
+                    cur.advance();
+                } while (Cursor.compare(prev, cur) > 0);
                 onPropertiesAdded(akku);
-            } else if (curHigher()) {
-                List<FieldPath> akku = new ArrayList<>();
-                do {
-                    akku.add(prev);
-                    advancePrev();
-                } while (curHigher());
-                onPropertiesDeleted(akku);
             } else {
-                throw new UnsupportedOperationException("should not happen");
+                var akku = new ArrayList<FieldPath>();
+                do {
+                    akku.add(prev.fieldPath);
+                    prev.advance();
+                } while (Cursor.compare(prev, cur) < 0);
+                onPropertiesDeleted(akku);
             }
         }
+    }
+
+    private void diffVectorLengths() {
+        var prev = new Cursor(prevState.vectorLengthPathIterator());
+        var cur = new Cursor(curState.vectorLengthPathIterator());
+        while (prev.fieldPath != null || cur.fieldPath != null) {
+            var order = Cursor.compare(prev, cur);
+            var fp = order > 0 ? cur.fieldPath : prev.fieldPath;
+            if (order <= 0) prev.advance();
+            if (order >= 0) cur.advance();
+            if (order < 0 && EntityState.getValueForFieldPath(curState, fp) == null) continue;
+            if (vectorLength(prevState, fp) != vectorLength(curState, fp)) onPropertyChanged(fp);
+        }
+    }
+
+    private static int vectorLength(EntityState state, FieldPath fp) {
+        return EntityState.getValueForFieldPath(state, fp) instanceof Integer length ? length : 0;
+    }
+
+    private static final class Cursor {
+
+        private final Iterator<FieldPath> iterator;
+        private FieldPath fieldPath;
+
+        private Cursor(Iterator<FieldPath> iterator) {
+            this.iterator = iterator;
+            advance();
+        }
+
+        private void advance() {
+            fieldPath = iterator.hasNext() ? iterator.next() : null;
+        }
+
+        /** Positive if {@code prev} is exhausted or sorts after {@code cur}, negative for the reverse. */
+        private static int compare(Cursor prev, Cursor cur) {
+            if (prev.fieldPath == null) return cur.fieldPath == null ? 0 : 1;
+            if (cur.fieldPath == null) return -1;
+            return FieldPathUtil.compare(prev.fieldPath, cur.fieldPath);
+        }
+
     }
 
 }

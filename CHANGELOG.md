@@ -43,6 +43,15 @@
 
 ### Fixes
 
+* The entity updates a seek raises on completion did not announce
+  changed vector lengths. A listener that follows vector lengths through
+  `OnEntityUpdated` (for example `m_aPlayers` of the Dota team entity, or
+  `m_hMyWeapons` of a CS2 pawn) kept the length from before the seek. The
+  length path is now listed in the update, in field path order as in
+  linear playback. `EntityState.vectorLengthPathIterator()` lists the
+  vector length paths, which `fieldPathIterator()` does not. The
+  `TREE_MAP` Source 2 state now keeps vector lengths too: `getInt`,
+  `getValueForFieldPath`, `captureChanged` and `applyFrom` carry them.
 * `Resources` no longer kills the runner thread on a full packet seek
   (`CNETMsg_SpawnGroup_ManifestUpdate for an unknown handle`,
   `CNETMsg_SpawnGroup_Load for an already existing handle`, seen on Dota

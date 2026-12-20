@@ -490,18 +490,25 @@ public final class S2FlatEntityState extends S2EntityState {
     @Override
     public Iterator<FieldPath> fieldPathIterator() {
         var out = new ArrayList<FieldPath>();
-        walk(rootEntry, rootEntry.rootLayout, 0, S2FieldPath.newBuilder(), 0, out);
+        walk(rootEntry, rootEntry.rootLayout, 0, S2FieldPath.newBuilder(), 0, out, false);
         return out.iterator();
     }
 
-    private void walk(Entry entry, FieldLayout layout, int base, S2FieldPathBuilder fp, int depth, List<FieldPath> out) {
+    @Override
+    public Iterator<FieldPath> vectorLengthPathIterator() {
+        var out = new ArrayList<FieldPath>();
+        walk(rootEntry, rootEntry.rootLayout, 0, S2FieldPath.newBuilder(), 0, out, true);
+        return out.iterator();
+    }
+
+    private void walk(Entry entry, FieldLayout layout, int base, S2FieldPathBuilder fp, int depth, List<FieldPath> out, boolean vectorLengths) {
         switch (layout) {
             case FieldLayout.Composite c -> {
                 var children = c.children();
                 if (depth > 0) fp.down();
                 for (var i = 0; i < children.length; i++) {
                     fp.set(depth, i);
-                    walk(entry, children[i], base, fp, depth + 1, out);
+                    walk(entry, children[i], base, fp, depth + 1, out, vectorLengths);
                 }
                 if (depth > 0) fp.up(1);
             }
@@ -509,24 +516,25 @@ public final class S2FlatEntityState extends S2EntityState {
                 if (depth > 0) fp.down();
                 for (var i = 0; i < a.length(); i++) {
                     fp.set(depth, i);
-                    walk(entry, a.element(), base + a.baseOffset() + i * a.stride(), fp, depth + 1, out);
+                    walk(entry, a.element(), base + a.baseOffset() + i * a.stride(), fp, depth + 1, out, vectorLengths);
                 }
                 if (depth > 0) fp.up(1);
             }
             case FieldLayout.Primitive p -> {
-                if (entry.data[base + p.offset()] != 0) out.add(fp.snapshot());
+                if (!vectorLengths && entry.data[base + p.offset()] != 0) out.add(fp.snapshot());
             }
             case FieldLayout.InlineString is -> {
-                if (entry.data[base + is.offset()] != 0) out.add(fp.snapshot());
+                if (!vectorLengths && entry.data[base + is.offset()] != 0) out.add(fp.snapshot());
             }
             case FieldLayout.Ref r -> {
-                if (entry.data[base + r.offset()] != 0) out.add(fp.snapshot());
+                if (!vectorLengths && entry.data[base + r.offset()] != 0) out.add(fp.snapshot());
             }
             case FieldLayout.SubState s -> {
                 if (entry.data[base + s.offset()] != 0) {
+                    if (vectorLengths && s.kind() instanceof FieldLayout.SubStateKind.Vector) out.add(fp.snapshot());
                     var slot = (int) INT_VH.get(entry.data, base + s.offset() + 1);
                     var sub = (Entry) refs[slot];
-                    walk(sub, sub.rootLayout, 0, fp, depth, out);
+                    walk(sub, sub.rootLayout, 0, fp, depth, out, vectorLengths);
                 }
             }
         }

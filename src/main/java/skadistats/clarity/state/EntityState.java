@@ -33,6 +33,19 @@ public sealed interface EntityState permits S1EntityState, S2EntityState {
     Iterator<FieldPath> fieldPathIterator();
 
     /**
+     * Vector lengths are not stored under a leaf field path and so are not
+     * listed by {@link #fieldPathIterator()}. Their value is read with
+     * {@link #getValueForFieldPath} as an {@code Integer}. A vector that was
+     * never sized reads as {@code 0} while its enclosing element or pointer exists,
+     * and as {@code null} once that is gone.
+     *
+     * @return an iterator over the field paths of the vectors this state has a
+     *         length for, in field path order; empty for Source 1, which has no
+     *         vectors
+     */
+    Iterator<FieldPath> vectorLengthPathIterator();
+
+    /**
      * Reads the value for {@code fp}, boxing primitives. The value is cast
      * unchecked to {@code T}; a wrong {@code T} fails with a
      * {@link ClassCastException} at the call site. Prefer the primitive getters

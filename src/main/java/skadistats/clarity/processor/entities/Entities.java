@@ -38,6 +38,7 @@ import skadistats.clarity.state.ClientFrame;
 import skadistats.clarity.state.EntityRegistry;
 import skadistats.clarity.state.EntityState;
 import skadistats.clarity.state.StateMutation;
+import skadistats.clarity.util.FieldPathUtil;
 import skadistats.clarity.util.StateDifferenceEvaluator;
 import skadistats.clarity.wire.shared.common.proto.CommonNetMessages;
 import skadistats.clarity.wire.shared.common.proto.CommonNetworkBaseTypes;
@@ -401,6 +402,7 @@ public class Entities implements SnapshotSupport {
             emitPropertyCountChangedEvent(entity);
         }
         if (!changedFieldPaths.isEmpty()) {
+            changedFieldPaths.sort(FieldPathUtil::compare);
             emitUpdatedEvent(entity, changedFieldPaths.toArray(new FieldPath[0]));
         }
     }

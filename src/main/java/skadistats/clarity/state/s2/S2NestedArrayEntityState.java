@@ -51,7 +51,12 @@ public final class S2NestedArrayEntityState extends S2EntityState {
 
     @Override
     public Iterator<FieldPath> fieldPathIterator() {
-        return new S2NestedArrayEntityStateIterator(rootEntry());
+        return new S2NestedArrayEntityStateIterator(null, rootEntry(), null);
+    }
+
+    @Override
+    public Iterator<FieldPath> vectorLengthPathIterator() {
+        return new S2NestedArrayEntityStateIterator(this, rootEntry(), rootField);
     }
 
     @Override

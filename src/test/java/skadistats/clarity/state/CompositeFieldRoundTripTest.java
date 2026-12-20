@@ -28,10 +28,8 @@ import static skadistats.clarity.state.TestFields.vectorFieldOf;
  * transport structural updates (vector resize, pointer set/clear/switch)
  * between independent state instances.
  *
- * Covers {@code NESTED_ARRAY} and {@code FLAT}. {@code TREE_MAP} is
- * omitted: it stores nothing at composite terminals and has no place to
- * record vector length — a separate gap to address alongside primitive
- * state accessors.
+ * <p>{@code TREE_MAP} takes part in the vector cases only; it stores nothing
+ * at pointer terminals.
  */
 public class CompositeFieldRoundTripTest {
 
@@ -39,6 +37,15 @@ public class CompositeFieldRoundTripTest {
     public Object[][] impls() {
         return new Object[][]{
             {TestStateFactory.NESTED_ARRAY},
+            {TestStateFactory.FLAT},
+        };
+    }
+
+    @DataProvider(name = "vectorImpls")
+    public Object[][] vectorImpls() {
+        return new Object[][]{
+            {TestStateFactory.NESTED_ARRAY},
+            {TestStateFactory.TREE_MAP},
             {TestStateFactory.FLAT},
         };
     }
@@ -69,14 +76,14 @@ public class CompositeFieldRoundTripTest {
 
     // ---------- VectorField: get returns current length ----------
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "vectorImpls")
     public void vectorFieldGetOnFreshReturnsZero(String impl) {
         var root = rootField(serializer("S", named("v", vectorFieldOf(intField()))));
         var st = make(impl, root);
         assertEquals(read(st, fp(0)), 0);
     }
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "vectorImpls")
     public void vectorFieldGetAfterResizeReturnsLength(String impl) {
         var root = rootField(serializer("S", named("v", vectorFieldOf(intField()))));
         var st = make(impl, root);
@@ -84,7 +91,7 @@ public class CompositeFieldRoundTripTest {
         assertEquals(read(st, fp(0)), 7);
     }
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "vectorImpls")
     public void vectorFieldGetAfterShrinkReturnsNewLength(String impl) {
         var root = rootField(serializer("S", named("v", vectorFieldOf(intField()))));
         var st = make(impl, root);
@@ -93,7 +100,7 @@ public class CompositeFieldRoundTripTest {
         assertEquals(read(st, fp(0)), 2);
     }
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "vectorImpls")
     public void vectorFieldGetAfterResizeToZeroReturnsZero(String impl) {
         var root = rootField(serializer("S", named("v", vectorFieldOf(intField()))));
         var st = make(impl, root);
@@ -179,7 +186,7 @@ public class CompositeFieldRoundTripTest {
 
     // ---------- captureChanged + applyFrom round-trip ----------
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "vectorImpls")
     public void captureAndApplyReplaysVectorResize(String impl) {
         var root = rootField(serializer("S", named("v", vectorFieldOf(intField()))));
         var src = make(impl, root);
@@ -190,7 +197,7 @@ public class CompositeFieldRoundTripTest {
         assertEquals(read(tgt, fp(0)), 4);
     }
 
-    @Test(dataProvider = "impls")
+    @Test(dataProvider = "vectorImpls")
     public void captureAndApplyReplaysVectorShrink(String impl) {
         var root = rootField(serializer("S", named("v", vectorFieldOf(intField()))));
         var src = make(impl, root);
