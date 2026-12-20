@@ -11,7 +11,7 @@
 ## 3. Snapshot contract and processors
 
 - [ ] 3.1 Add the snapshot interface and let the runner collect implementing processors from the context
-- [ ] 3.2 `Entities`: snapshot/restore of entity states, client frame and entity registry metadata, baseline registry, deferred messages, skipped classes and server ticks
+- [ ] 3.2 `Entities`: snapshot/restore of entity states, client frame and entity registry metadata, baseline registry, deferred messages, skipped classes and server ticks, non-transmitted sets (`NonTransmittedSets`) and the inactive-entity bitset
 - [ ] 3.3 String tables: snapshot/restore of table contents; re-raise entry events after restore; clear `PlayerInfo` on restore
 - [ ] 3.4 `Resources`: snapshot/restore of its maps
 - [ ] 3.5 Unit tests: snapshot, mutate live state, restore twice yields identical state; restoring does not change the retained snapshot

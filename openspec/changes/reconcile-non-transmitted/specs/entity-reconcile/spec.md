@@ -18,15 +18,19 @@ For every applied packet-entities message that carries a non-transmitted list, t
 
 ### Requirement: Reconcile deletes unlisted entities
 
-After applying a packet-entities message that carries a non-transmitted list, the parser SHALL delete every existing entity that was not transmitted as active in that message and is not in that tick's non-transmitted set, and SHALL raise a deleted event for each. Being in the non-transmitted set SHALL NOT create or change an entity.
+After applying a packet-entities message that carries a non-transmitted list, the parser SHALL delete every existing entity that is inactive after the message has been applied and is not in that tick's non-transmitted set. Entities that are active after the message SHALL NOT be deleted by reconcile, whether or not the message carried an update for them, and SHALL raise a deleted event for each. Being in the non-transmitted set SHALL NOT create or change an entity.
 
 #### Scenario: Inactive entity not listed
-- **WHEN** an inactive entity is neither transmitted nor in the tick's non-transmitted set
+- **WHEN** an entity is inactive after the packet and not in the tick's non-transmitted set
 - **THEN** it is deleted and listeners receive a deleted event
 
 #### Scenario: Inactive entity listed
 - **WHEN** an inactive entity is in the tick's non-transmitted set
 - **THEN** it keeps existing with its current state
+
+#### Scenario: Active entity without an update
+- **WHEN** an entity is active and the packet carries no update for it
+- **THEN** it keeps existing, whether or not it is in the non-transmitted set
 
 #### Scenario: Listed index without an entity
 - **WHEN** the non-transmitted set contains an index with no entity

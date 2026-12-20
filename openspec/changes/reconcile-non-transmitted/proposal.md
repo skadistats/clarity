@@ -6,7 +6,7 @@ Newer Source 2 replays (Dota from about #357 on, CS2, Deadlock) carry `non_trans
 
 - Decode `non_transmitted_entities` (format: `header_count` records of UBitVar index delta plus one flag bit).
 - Keep the non-transmitted set per applied tick, as the client does: the set for a packet starts from the set at its `delta_from` tick (empty for a non-delta packet); flag 1 adds the entity, flag 0 removes it.
-- After a packet with field 19 is applied, delete every entity that was not transmitted in it and is not in its non-transmitted set, raising the usual deleted events.
+- After a packet with field 19 is applied, delete every entity that is inactive after the packet and is not in its non-transmitted set, raising the usual deleted events.
 - When field 19 is present, do not read the trailing deletion list. Replays without field 19 keep today's deletion handling unchanged.
 - `outofpvs_entity_updates` (field 23) stays unimplemented: no replay at hand contains a record.
 

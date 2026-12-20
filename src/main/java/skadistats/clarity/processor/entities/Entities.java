@@ -43,6 +43,7 @@ import skadistats.clarity.wire.shared.demo.proto.Demo;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -105,6 +106,8 @@ public class Entities {
     private ClientFrame.Capsule resetCapsule;
 
     private final List<Runnable> queuedUpdates = new ArrayList<>();
+    private final BitSet inactiveEntities = new BitSet();
+    private final NonTransmittedSets nonTransmittedSets = new NonTransmittedSets();
 
     private MutationListener mutationListener;
 
@@ -248,8 +251,10 @@ public class Entities {
 
             case CLEAR:
                 entities = new ClientFrame(entityCount);
+                inactiveEntities.clear();
                 baselineRegistry.clear();
                 deferredMessages.clear();
+                nonTransmittedSets.clear();
                 Arrays.fill(skippedClass, null);
                 break;
 
@@ -412,10 +417,13 @@ public class Entities {
 
     private void processAndRunPacketEntities(CommonNetMessages.CSVCMsg_PacketEntities message, int serverTick) {
         try {
-            processPacketEntities(message, serverTick);
+            var nonTransmitted = processPacketEntities(message, serverTick);
             entitiesServerTick = serverTick;
             log.debug("executing %d changes", queuedUpdates.size());
             queuedUpdates.forEach(Runnable::run);
+            if (nonTransmitted != null) {
+                executeReconcileDeletions(nonTransmitted);
+            }
             if (!resetInProgress) {
                 evUpdatesCompleted.raise();
             }
@@ -424,7 +432,15 @@ public class Entities {
         }
     }
 
-    private void processPacketEntities(CommonNetMessages.CSVCMsg_PacketEntities message, int actualTick) {
+    private void executeReconcileDeletions(BitSet nonTransmitted) {
+        for (var eIdx = inactiveEntities.nextSetBit(0); eIdx >= 0; eIdx = inactiveEntities.nextSetBit(eIdx + 1)) {
+            if (!nonTransmitted.get(eIdx)) {
+                executeEntityDelete(entities.getEntity(eIdx));
+            }
+        }
+    }
+
+    private BitSet processPacketEntities(CommonNetMessages.CSVCMsg_PacketEntities message, int actualTick) {
         if (log.isDebugEnabled()) {
             log.debug(
                     "processing packet entities: now: %6d, delta-from: %6d, update-count: %5d, baseline: %d, update-baseline: %5s",
@@ -548,7 +564,14 @@ public class Entities {
             }
         }
 
-        if (message.getIsDelta() && engineType.shouldHandleDeletions(stream)) {
+        BitSet nonTransmittedSet = null;
+        if (message.hasNonTransmittedEntities()) {
+            var nonTransmitted = message.getNonTransmittedEntities();
+            nonTransmittedSet = nonTransmittedSets.apply(actualTick, message.getIsDelta(), message.getDeltaFrom(), nonTransmitted.getHeaderCount(), nonTransmitted.getData());
+            if (nonTransmittedSet == null) {
+                log.debug("no non-transmitted set for base tick %d at tick %d, skipping reconcile", message.getDeltaFrom(), actualTick);
+            }
+        } else if (message.getIsDelta() && engineType.shouldHandleDeletions(stream)) {
             var n = fieldReader.readDeletions(stream, engineType.getIndexBits(), deletions);
             for (var i = 0; i < n; i++) {
                 eIdx = deletions[i];
@@ -563,7 +586,7 @@ public class Entities {
         }
 
         log.debug("update finished for tick %d", actualTick);
-
+        return nonTransmittedSet;
     }
 
     private void queueEntityCreate(int eIdx, int serial, int spawnGroupHandle, DTClass dtClass, CommonNetMessages.CSVCMsg_PacketEntities message, BitStream stream) {
@@ -613,6 +636,7 @@ public class Entities {
 
         entity.setState(newState);
         entity.setActive(true);
+        inactiveEntities.clear(eIdx);
         logModification("RECREATE", entity);
         if (message.getUpdateBaseline()) {
             baselineRegistry.updateEntityBaseline(
@@ -654,6 +678,7 @@ public class Entities {
     private void executeEntityEnter(Entity entity) {
         if (entity.isActive()) return;
         entity.setActive(true);
+        inactiveEntities.clear(entity.getIndex());
         logModification("ENTER", entity);
         emitEnteredEvent(entity);
     }
@@ -665,6 +690,7 @@ public class Entities {
     private void executeEntityLeave(Entity entity) {
         if (!entity.isActive()) return;
         entity.setActive(false);
+        inactiveEntities.set(entity.getIndex());
         logModification("LEAVE", entity);
         emitLeftEvent(entity);
     }
@@ -677,6 +703,7 @@ public class Entities {
         assert entity.isExistent();
         entity.setExistent(false);
         entities.removeEntity(entity);
+        inactiveEntities.clear(entity.getIndex());
         baselineRegistry.clearEntityAlternateBaselineIndex(entity.getIndex());
         logModification("DELETE", entity);
         emitDeletedEvent(entity);
