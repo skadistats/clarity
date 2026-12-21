@@ -646,8 +646,8 @@ public class Entities implements SnapshotSupport {
             if (nonTransmittedSet == null) {
                 log.debug("no non-transmitted set for base tick %d at tick %d, skipping reconcile", message.getDeltaFrom(), actualTick);
             }
-        } else if (message.getIsDelta() && engineType.shouldHandleDeletions(stream)) {
-            var n = fieldReader.readDeletions(stream, engineType.getIndexBits(), deletions);
+        } else if (message.getIsDelta()) {
+            var n = engineType.readDeletions(stream, deletions);
             for (var i = 0; i < n; i++) {
                 eIdx = deletions[i];
                 eEnt = entities.getEntity(eIdx);

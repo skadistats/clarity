@@ -226,16 +226,4 @@ public class S2FieldReader implements FieldReader<S2DTClass, S2FieldPath, S2Enti
         }
     }
 
-    @Override
-    public int readDeletions(BitStream bs, int indexBits, int[] deletions) {
-        var n = bs.readUBitVar();
-        var c = 0;
-        var idx = -1;
-        while (c < n) {
-            idx += bs.readUBitVar();
-            deletions[c++] = idx;
-        }
-        return n;
-    }
-
 }

@@ -2,6 +2,7 @@ package skadistats.clarity.engine.s1;
 
 import skadistats.clarity.protobuf.GeneratedMessage;
 import skadistats.clarity.engine.AbstractProtobufDemoEngineType;
+import skadistats.clarity.engine.DeletionList;
 import skadistats.clarity.engine.PacketInstanceReader;
 import skadistats.clarity.io.FieldReader;
 import skadistats.clarity.io.bitstream.BitStream;
@@ -50,6 +51,11 @@ public class DotaS1EngineType extends AbstractProtobufDemoEngineType {
     @Override
     public FieldReader getNewFieldReader() {
         return new DotaS1FieldReader();
+    }
+
+    @Override
+    public int readDeletions(BitStream bs, int[] deletions) {
+        return DeletionList.readFlagged(bs, getIndexBits(), deletions);
     }
 
     @Override

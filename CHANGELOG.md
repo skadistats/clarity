@@ -1,5 +1,22 @@
 # Clarity Changelog
 
+## 5.1.1 (unreleased)
+
+### Breaking changes
+
+* `EngineType.shouldHandleDeletions` and `FieldReader.readDeletions` are
+  replaced by `EngineType.readDeletions(BitStream, int[])`. The format of
+  the deletion list belongs to the engine, not the field reader (internal
+  API).
+
+### Fixes
+
+* CS:GO replays: the deletion list of `PacketEntities` was ignored, so
+  deleted entities (mostly dropped weapons, `DT_BaseWeaponWorldModel`, also
+  ragdolls, chickens, planted C4) stayed alive until a later create reused
+  their index or until the end of the replay. They are now deleted in the
+  tick the server deletes them.
+
 ## December 21, 2026: Version 5.1.0 released
 
 ### Breaking changes

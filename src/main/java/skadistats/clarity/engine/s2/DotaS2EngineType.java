@@ -2,6 +2,7 @@ package skadistats.clarity.engine.s2;
 
 import skadistats.clarity.protobuf.GeneratedMessage;
 import skadistats.clarity.engine.AbstractProtobufDemoEngineType;
+import skadistats.clarity.engine.DeletionList;
 import skadistats.clarity.engine.PacketInstanceReader;
 import skadistats.clarity.io.FieldReader;
 import skadistats.clarity.io.bitstream.BitStream;
@@ -44,10 +45,6 @@ public class DotaS2EngineType extends AbstractProtobufDemoEngineType {
         return num;
     }
 
-    public boolean shouldHandleDeletions(BitStream bs) {
-        return bs.remaining() > 12;
-    }
-
     @Override
     public Class<? extends GeneratedMessage> embeddedPacketClassForKind(int kind) {
         return EmbeddedPackets.classForKind(kind);
@@ -76,6 +73,11 @@ public class DotaS2EngineType extends AbstractProtobufDemoEngineType {
     @Override
     public int readEmbeddedKind(BitStream bs) {
         return bs.readUBitVar();
+    }
+
+    @Override
+    public int readDeletions(BitStream bs, int[] deletions) {
+        return DeletionList.readCounted(bs, deletions);
     }
 
 }

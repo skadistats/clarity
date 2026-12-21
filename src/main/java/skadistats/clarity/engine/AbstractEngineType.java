@@ -4,7 +4,6 @@ import skadistats.clarity.protobuf.GeneratedMessage;
 import org.slf4j.Logger;
 import skadistats.clarity.LogChannel;
 import skadistats.clarity.event.Insert;
-import skadistats.clarity.io.bitstream.BitStream;
 import skadistats.clarity.logger.PrintfLoggerFactory;
 import skadistats.clarity.model.EngineId;
 import skadistats.clarity.processor.packet.PacketReader;
@@ -55,11 +54,6 @@ public abstract class AbstractEngineType<H extends GeneratedMessage> implements 
     @Override
     public boolean isSendTablesContainer() {
         return sendTablesContainer;
-    }
-
-    @Override
-    public boolean shouldHandleDeletions(BitStream bs) {
-        return true;
     }
 
     @Override

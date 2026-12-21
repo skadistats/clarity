@@ -2,6 +2,7 @@ package skadistats.clarity.engine.s1;
 
 import skadistats.clarity.protobuf.GeneratedMessage;
 import skadistats.clarity.engine.AbstractEngineType;
+import skadistats.clarity.engine.DeletionList;
 import skadistats.clarity.engine.PacketInstanceReader;
 import skadistats.clarity.io.FieldReader;
 import skadistats.clarity.io.bitstream.BitStream;
@@ -44,11 +45,6 @@ public class CsgoEngineType extends AbstractEngineType<CsgoClarityMessages.CsgoD
 
     @Override
     public boolean isFullPacketSeekAllowed() {
-        return false;
-    }
-
-    @Override
-    public boolean shouldHandleDeletions(BitStream bs) {
         return false;
     }
 
@@ -98,5 +94,9 @@ public class CsgoEngineType extends AbstractEngineType<CsgoClarityMessages.CsgoD
         }
     }
 
+    @Override
+    public int readDeletions(BitStream bs, int[] deletions) {
+        return DeletionList.readCounted(bs, deletions);
+    }
 
 }

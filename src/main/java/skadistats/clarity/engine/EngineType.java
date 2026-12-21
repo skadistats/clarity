@@ -28,11 +28,14 @@ public interface EngineType {
      */
     boolean isSendTablesContainer();
     /**
-     * Whether the entity deletion section of a packet entities message is to be read.
-     * Always true for Dota S1, always false for CS:GO; for the Source 2 engines true
-     * if more than 12 bits remain in {@code bs}.
+     * Reads the entity deletion list that follows the updates of a delta packet entities
+     * message. Dota S1 transmits a flag-prefixed list of entity indices, all other engines
+     * a count followed by delta-coded indices.
+     *
+     * @param deletions receives the deleted entity indices
+     * @return the number of deleted entities
      */
-    boolean shouldHandleDeletions(BitStream bs);
+    int readDeletions(BitStream bs, int[] deletions);
 
     /**
      * @return the number of bits of an entity handle holding the entity index

@@ -121,13 +121,4 @@ public abstract class S1FieldReader implements FieldReader<S1DTClass, S1FieldPat
         }
     }
 
-    @Override
-    public int readDeletions(BitStream bs, int indexBits, int[] deletions) {
-        var n = 0;
-        while (bs.readBitFlag()) {
-            deletions[n++]= bs.readUBitInt(indexBits);
-        }
-        return n;
-    }
-
 }

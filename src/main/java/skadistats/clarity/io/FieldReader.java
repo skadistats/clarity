@@ -23,8 +23,6 @@ public interface FieldReader<D extends DTClass, FP extends FieldPath, S extends 
         return readFields(bs, dtClass, state, debug, null);
     }
 
-    int readDeletions(BitStream bs, int indexBits, int[] deletions);
-
     void skipFields(BitStream bs, D dtClass);
 
 }
