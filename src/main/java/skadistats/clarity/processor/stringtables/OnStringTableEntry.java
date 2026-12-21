@@ -14,7 +14,9 @@ import java.lang.annotation.Target;
 
 /**
  * Fires for an entry of a string table: for each entry decoded from a create or update message, and for all
- * entries when a full {@code CDemoStringTables} message is applied (also at the end of a reset).
+ * entries when a full {@code CDemoStringTables} message is applied (also at the end of a reset, and after a
+ * snapshot restore). After a backward seek a table can have fewer entries than before: {@link OnStringTableTruncated}
+ * reports that, before the events of the remaining entries.
  *
  * <p>Handler signature: {@code void onX([Context ctx,] StringTable table, int index, String key, ByteString value)}.
  * {@code value} is {@code null} if the entry has no data.

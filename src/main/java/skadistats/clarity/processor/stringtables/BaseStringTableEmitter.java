@@ -15,6 +15,7 @@ import skadistats.clarity.processor.runner.SnapshotSupport;
 import skadistats.clarity.wire.shared.demo.proto.Demo;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,12 +38,15 @@ public class BaseStringTableEmitter implements SnapshotSupport {
     private Set<String> updateEventTables = new HashSet<>();
 
     private final Map<String, Demo.CDemoStringTables.table_t> resetStringTables = new TreeMap<>();
+    private final Map<String, Integer> resetEntryCounts = new HashMap<>();
 
     @Insert
     protected StringTables stringTables;
 
     @InsertEvent
     private OnStringTableEntry.Event updateEvent;
+    @InsertEvent
+    private OnStringTableTruncated.Event truncatedEvent;
     @InsertEvent
     protected OnStringTableCreated.Event evCreated;
     @InsertEvent
@@ -69,6 +73,15 @@ public class BaseStringTableEmitter implements SnapshotSupport {
         }
     }
 
+    @Initializer(OnStringTableTruncated.class)
+    public void initStringTableTruncatedEvent(final EventListener<OnStringTableTruncated> eventListener) {
+        final var tableName = eventListener.getAnnotation().value();
+        requestedTables.add(tableName);
+        if (!"*".equals(tableName)) {
+            eventListener.setFilter((OnStringTableTruncated.Filter) (t, entryCount) -> t.getName().equals(tableName));
+        }
+    }
+
     protected boolean isProcessed(String tableName) {
         return requestedTables.contains("*") || requestedTables.contains(tableName);
     }
@@ -86,7 +99,9 @@ public class BaseStringTableEmitter implements SnapshotSupport {
     public void onReset(Demo.CDemoStringTables packet, ResetPhase phase) {
         if (phase == ResetPhase.CLEAR) {
             resetStringTables.clear();
+            resetEntryCounts.clear();
             for (var table : stringTables.byName.values()) {
+                resetEntryCounts.put(table.getName(), table.getEntryCount());
                 table.reset();
             }
         } else if (phase == ResetPhase.ACCUMULATE) {
@@ -101,6 +116,9 @@ public class BaseStringTableEmitter implements SnapshotSupport {
                 var tt = resetStringTables.get(table.getName());
                 if (tt != null) {
                     applyFullStringTables(table, tt);
+                }
+                raiseTruncatedIfShrunk(table, resetEntryCounts.get(table.getName()));
+                if (tt != null) {
                     raiseEntryEventsForAllEntries(table);
                 }
             }
@@ -119,6 +137,12 @@ public class BaseStringTableEmitter implements SnapshotSupport {
         }
     }
 
+    private void raiseTruncatedIfShrunk(StringTable table, int previousEntryCount) {
+        if (table.getEntryCount() < previousEntryCount) {
+            truncatedEvent.raise(table, table.getEntryCount());
+        }
+    }
+
     private void raiseEntryEventsForAllEntries(StringTable table) {
         for (var i = 0; i < table.getEntryCount(); i++) {
             queueUpdateEntryEvent(table, i, table.getNameByIndex(i), table.getValueByIndex(i));
@@ -131,12 +155,28 @@ public class BaseStringTableEmitter implements SnapshotSupport {
         return new Snapshot(numTables, stringTables.snapshot());
     }
 
-    /** Installs the snapshot's tables, then raises the entry events of all their entries, as a full table reset does. */
+    /**
+     * Installs the snapshot's tables, then raises {@code OnStringTableTruncated} for the tables that got smaller
+     * (those that no longer exist with an entry count of 0), then the entry events of all entries of the
+     * installed tables, as a full table reset does.
+     */
     @Override
     public void restore(Object snapshot) {
         var s = (Snapshot) snapshot;
         numTables = s.numTables;
+        var before = new ArrayList<>(stringTables.byName.values());
+        var previousEntryCounts = before.stream().mapToInt(StringTable::getEntryCount).toArray();
         stringTables.restore(s.tables);
+        for (var i = 0; i < before.size(); i++) {
+            var table = stringTables.byName.get(before.get(i).getName());
+            if (table == null) {
+                if (previousEntryCounts[i] > 0) {
+                    truncatedEvent.raise(before.get(i), 0);
+                }
+            } else {
+                raiseTruncatedIfShrunk(table, previousEntryCounts[i]);
+            }
+        }
         for (var table : stringTables.byName.values()) {
             raiseEntryEventsForAllEntries(table);
         }

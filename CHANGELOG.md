@@ -11,6 +11,11 @@
 
 ### Fixes
 
+* After a backward seek a string table can be smaller than before.
+  `OnStringTableEntry` listeners were not told that the entries above the
+  new size no longer exist, so mirrors kept stale entries. The new
+  `OnStringTableTruncated` event reports the new entry count, before the
+  entry events of the remaining entries.
 * CS:GO replays: the deletion list of `PacketEntities` was ignored, so
   deleted entities (mostly dropped weapons, `DT_BaseWeaponWorldModel`, also
   ragdolls, chickens, planted C4) stayed alive until a later create reused

@@ -74,9 +74,9 @@ import java.util.function.Consumer;
  * ({@code OnMessage}, embedded messages, game events, user messages, temp entities, {@code OnStringTableEntry},
  * {@code OnPlayerInfo}) do see the packets of the replayed ticks. After the replay, at the {@code COMPLETE} reset
  * phase, the entities raise the differences between the pre-seek and the post-seek state (created, deleted,
- * entered, left, updated). Where string tables are restored or applied, {@code OnStringTableEntry} is raised for
- * all entries of the restored tables, and after a snapshot restore {@code OnPlayerInfo} is raised with
- * {@code null} for players that no longer exist.
+ * entered, left, updated). Where string tables are restored or applied, {@code OnStringTableTruncated} is raised
+ * for tables that got smaller, then {@code OnStringTableEntry} for all entries of the restored tables, and after
+ * a snapshot restore {@code OnPlayerInfo} is raised with {@code null} for players that no longer exist.
  *
  * <p><b>Tick semantics:</b> after {@code runWith}, the runner stops at the end of tick 0. {@code tick()} moves
  * to the end of the next tick, {@code seek(n)} to the end of tick {@code n}. At those points the listeners

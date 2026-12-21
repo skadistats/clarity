@@ -3,9 +3,15 @@ package skadistats.clarity.processor.runner;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import skadistats.clarity.event.Insert;
 import skadistats.clarity.model.CombatLogEntry;
+import skadistats.clarity.protobuf.ByteString;
 import skadistats.clarity.processor.gameevents.OnCombatLogEntry;
+import skadistats.clarity.model.StringTable;
 import skadistats.clarity.processor.reader.OnTickEnd;
+import skadistats.clarity.processor.stringtables.OnStringTableEntry;
+import skadistats.clarity.processor.stringtables.OnStringTableTruncated;
+import skadistats.clarity.processor.stringtables.StringTables;
 import skadistats.clarity.source.MappedFileSource;
 
 import java.nio.file.Files;
@@ -13,6 +19,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -98,6 +105,58 @@ public class ControllableRunnerSeekEventsTest {
             synchronized (counts) {
                 counts.clear();
             }
+        }
+    }
+
+    public static class StringTableMirror {
+        static final String TABLE = "ActiveModifiers";
+
+        @Insert
+        StringTables tables;
+
+        final List<String> keys = new ArrayList<>();
+        final List<Object> values = new ArrayList<>();
+
+        @OnStringTableEntry(TABLE)
+        public void onEntry(StringTable table, int index, String key, ByteString value) {
+            while (keys.size() <= index) {
+                keys.add(null);
+                values.add(null);
+            }
+            keys.set(index, key);
+            values.set(index, value);
+        }
+
+        @OnStringTableTruncated(TABLE)
+        public void onTruncated(StringTable table, int entryCount) {
+            keys.subList(entryCount, keys.size()).clear();
+            values.subList(entryCount, values.size()).clear();
+        }
+    }
+
+    private static void assertMirrorMatches(StringTableMirror mirror, StringTable table, String message) {
+        assertEquals(mirror.keys.size(), table.getEntryCount(), message + " count");
+        for (var i = 0; i < table.getEntryCount(); i++) {
+            assertEquals(mirror.keys.get(i), table.getNameByIndex(i), message + " key " + i);
+            assertEquals(mirror.values.get(i), table.getValueByIndex(i), message + " value " + i);
+        }
+    }
+
+    @Test(dataProvider = "seekModes", timeOut = 180_000)
+    public void stringTableMirrorFollowsBackwardSeeks(boolean snapshot) throws Exception {
+        try (var source = new MappedFileSource(replay().toString())) {
+            var mirror = new StringTableMirror();
+            var runner = newRunner(source, snapshot).runWith(mirror);
+            var sizes = new HashSet<Integer>();
+            for (var target : new int[]{20000, 6000, 6010, 100, 12000, 30, 0}) {
+                runner.seek(target);
+                var table = mirror.tables.forName(StringTableMirror.TABLE);
+                assertMirrorMatches(mirror, table, "seek(" + target + ")");
+                sizes.add(table.getEntryCount());
+            }
+            assertTrue(sizes.size() > 3, "table sizes: " + sizes);
+            runner.halt();
+            runner.join();
         }
     }
 
