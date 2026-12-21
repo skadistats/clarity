@@ -48,7 +48,9 @@ being active when the slot it occupies:
 - is set to an entry without data, or
 - no longer exists because the table was truncated.
 
-A REMOVED entry SHALL NOT end a modifier that occupies a different slot. A modifier SHALL NOT end because its
+A serial number SHALL be active in at most one slot: when an ACTIVE entry names a serial number that is active in
+another slot, the modifier moves to the new slot, leaves the old one, and is reported as changed, not as removed and
+added. A REMOVED entry SHALL NOT end a modifier that occupies a different slot. A modifier SHALL NOT end because its
 duration has passed. A serial number that ended and later appears again in an ACTIVE entry SHALL be active again.
 
 #### Scenario: Explicit removal
@@ -62,6 +64,11 @@ duration has passed. A serial number that ended and later appears again in an AC
 #### Scenario: Slot taken by a removal of another modifier
 - **WHEN** the slot of active modifier X is written with a REMOVED entry naming a serial number that is not active
 - **THEN** X is no longer active and no other modifier changes
+
+#### Scenario: Serial number appears in another slot
+- **WHEN** an ACTIVE entry names the serial number of modifier X, which is active in another slot
+- **THEN** X is active in the new slot only, listed once for its parent, the old slot is empty, and one modifier
+  changed event is raised
 
 #### Scenario: Slot cleared
 - **WHEN** the slot of an active modifier is set to an entry without data

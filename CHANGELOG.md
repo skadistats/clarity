@@ -1,5 +1,36 @@
 # Clarity Changelog
 
+## 5.2.0 (unreleased)
+
+### Breaking changes
+
+* `OnModifierTableEntry` is removed. Use the lifecycle events
+  `OnModifierAdded`, `OnModifierChanged` and `OnModifierRemoved`; the
+  decoded protobuf message is `Modifier.getMessage()`. Raw rewrites of the
+  table remain available as `OnStringTableEntry("ActiveModifiers")`.
+* The public static `Modifiers.formatHexDump` is removed.
+* Modifier events and `@UsesModifiers` need an engine specific emitter, which
+  exists for Dota 2 (both engines) and Deadlock. `Modifiers` used to be
+  offered on every engine; on Deadlock `OnModifierTableEntry` decoded the
+  entries with the Dota message, so its fields were wrong. On other engines
+  a processor that needs modifiers now fails during setup with a
+  missing-provider `ClarityException`.
+* Requires clarity-protobuf 7.2 (`CModifierTableEntry`).
+
+### New features
+
+* Modifier state: `Modifiers` keeps the active modifiers as immutable
+  `Modifier` instances, with lookups `getAll()`, `getByParent(handle)` and
+  `getBySerial(serial)`.
+* New events `OnModifierAdded`, `OnModifierChanged` and
+  `OnModifierRemoved`. A renewal (only the time of last application
+  differs) is not reported as a change.
+* Seeks: the modifier state takes part in seeks and snapshots. During a
+  seek no events are raised; on completion the difference is reported.
+* Deadlock is supported (`CModifierTableEntry`). Modifier names come from
+  `ModifierNames` and exist on Dota only; on Deadlock `Modifier.getName()`
+  is `null` and `getTypeId()` is the modifier subclass token.
+
 ## 5.1.1 (unreleased)
 
 ### Breaking changes

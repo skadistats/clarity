@@ -1,71 +1,261 @@
 package skadistats.clarity.processor.modifiers;
 
-import skadistats.clarity.protobuf.ByteString;
-import skadistats.clarity.protobuf.InvalidProtocolBufferException;
-import skadistats.clarity.protobuf.ZeroCopy;
-import org.slf4j.Logger;
-import skadistats.clarity.LogChannel;
 import skadistats.clarity.event.InsertEvent;
 import skadistats.clarity.event.Provides;
-import skadistats.clarity.logger.PrintfLoggerFactory;
-import skadistats.clarity.model.StringTable;
-import skadistats.clarity.processor.stringtables.OnStringTableEntry;
-import skadistats.clarity.wire.dota.common.proto.DOTAModifiers;
+import skadistats.clarity.processor.reader.OnReset;
+import skadistats.clarity.processor.reader.ResetPhase;
+import skadistats.clarity.processor.runner.SnapshotSupport;
+import skadistats.clarity.wire.shared.demo.proto.Demo;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Provides {@link OnModifierTableEntry}, decoded from the {@code "ActiveModifiers"} string table (Dota 2).
+ * The active modifiers (buffs and debuffs) of the replay, built from the {@code "ActiveModifiers"} string table, with
+ * lookups by serial number and by parent entity and the lifecycle events {@link OnModifierAdded},
+ * {@link OnModifierChanged} and {@link OnModifierRemoved}.
  * <p>
- * An entry that fails to parse is logged with a hex dump and raised as an incomplete message.
+ * The active modifiers are exactly the ACTIVE entries currently held in the slots of the table. A modifier stops
+ * being active when its slot receives a REMOVED entry, another modifier or no data, or when the table is truncated.
+ * Lifecycle changes are raised as {@link OnModifierAdded}, {@link OnModifierChanged} and
+ * {@link OnModifierRemoved}; a pure renewal (only the time of last application differs) raises nothing.
+ * <p>
+ * During a seek no lifecycle event is raised between the start and the completion of the reset; at completion the
+ * difference between the modifiers before and after the seek is raised: {@link OnModifierRemoved} first, then
+ * {@link OnModifierChanged}, then {@link OnModifierAdded}. A modifier counts as changed if anything but its time of
+ * last application differs.
+ * <p>
+ * Available on Dota 2 (both engines) and Deadlock; on other engines (CS2, CS:GO) no emitter exists and a processor that needs it fails
+ * during setup because no provider exists. Active when a processor declares {@link UsesModifiers} or listens to one
+ * of the events.
+ * <p>
+ * Dota 2 modifiers carry a name from the {@code "ModifierNames"} string table. Deadlock has no such table:
+ * {@link Modifier#getName()} is {@code null} and {@link Modifier#getTypeId()} holds the modifier subclass token.
+ * <p>
+ * Seeks: after a seek to a snapshot the state is exact. After a seek to a full packet it is approximate, because the
+ * {@code "ActiveModifiers"} content stored in full packets runs a few hundred ticks ahead of the replay stream; modifiers
+ * that start or end in that window are already reflected, and the stream then replays their entries.
  */
-@Provides({OnModifierTableEntry.class})
-public class Modifiers {
+@Provides({OnModifierAdded.class, OnModifierChanged.class, OnModifierRemoved.class, UsesModifiers.class})
+@ModifierEmitter
+public class Modifiers implements SnapshotSupport {
 
-    private static final Logger log = PrintfLoggerFactory.getLogger(LogChannel.modifiers);
+    private Modifier[] bySlot = new Modifier[64];
+    private final Map<Integer, Modifier> bySerial = new HashMap<>();
+    private final Map<Integer, List<Modifier>> byParent = new HashMap<>();
+
+    private boolean resetInProgress;
+    private Map<Integer, Modifier> resetCapture;
 
     @InsertEvent
-    private OnModifierTableEntry.Event evEntry;
+    private OnModifierAdded.Event evAdded;
+    @InsertEvent
+    private OnModifierChanged.Event evChanged;
+    @InsertEvent
+    private OnModifierRemoved.Event evRemoved;
 
-    /** Event handler bound by the runtime; not for direct use. */
-    @OnStringTableEntry("ActiveModifiers")
-    public void onTableEntry(StringTable table, int index, String key, ByteString value) throws InvalidProtocolBufferException {
-        if (value != null) {
-            DOTAModifiers.CDOTAModifierBuffTableEntry message;
-            try {
-                message = DOTAModifiers.CDOTAModifierBuffTableEntry.parseFrom(value);
-            } catch (InvalidProtocolBufferException ex) {
-                message = (DOTAModifiers.CDOTAModifierBuffTableEntry) ex.getUnfinishedMessage();
-                var b = ZeroCopy.extract(value);
-                log.error("failed to parse CDOTAModifierBuffTableEntry, returning incomplete message. Only %d/%d bytes parsed.", message.getSerializedSize(), value.size());
-                for (var line : formatHexDump(b, 0, b.length).split("\n")) {
-                    log.info("%s", line);
-                }
-            }
-            evEntry.raise(message);
-        }
+    /**
+     * @return a read-only view of all active modifiers; it reflects later changes, so copy it to keep the state of
+     *         one point in time
+     */
+    public Collection<Modifier> getAll() {
+        return Collections.unmodifiableCollection(bySerial.values());
     }
 
     /**
-     * Formats bytes as a hex dump, 16 bytes per row, each row prefixed with its decimal offset.
-     *
-     * @param array the data
-     * @param offset index of the first byte to dump
-     * @param length number of bytes to dump
-     * @return the formatted dump
+     * @param handle the handle of the entity
+     * @return a copy of the current active modifiers whose parent is {@code handle}; empty if there are none
      */
-    public static String formatHexDump(byte[] array, int offset, int length) {
-        var builder = new StringBuilder();
-        for (var rowOffset = offset; rowOffset < offset + length; rowOffset += 16) {
-            builder.append(String.format("%06d:  ", rowOffset));
-            for (var index = 0; index < 16; index++) {
-                if (rowOffset + index < array.length) {
-                    builder.append(String.format("%02x ", array[rowOffset + index]));
-                } else {
-                    break;
-                }
-            }
-            builder.append(String.format("%n"));
+    public List<Modifier> getByParent(int handle) {
+        var list = byParent.get(handle);
+        return list == null ? List.of() : List.copyOf(list);
+    }
+
+    /**
+     * @param serial the serial number
+     * @return the active modifier with that serial number, or {@code null} if there is none
+     */
+    public Modifier getBySerial(int serial) {
+        return bySerial.get(serial);
+    }
+
+    /** Runtime hook: suppresses the lifecycle events during a seek and raises the net difference on completion. */
+    @OnReset
+    public void onReset(Demo.CDemoStringTables packet, ResetPhase phase) {
+        switch (phase) {
+            case START:
+                resetInProgress = true;
+                resetCapture = new HashMap<>(bySerial);
+                break;
+            case COMPLETE:
+                resetInProgress = false;
+                raiseDifference(resetCapture);
+                resetCapture = null;
+                break;
+            default:
+                break;
         }
-        return builder.toString();
+    }
+
+    private void raiseDifference(Map<Integer, Modifier> before) {
+        for (var old : before.values()) {
+            if (!bySerial.containsKey(old.getSerial())) {
+                evRemoved.raise(old);
+            }
+        }
+        for (var old : before.values()) {
+            var current = bySerial.get(old.getSerial());
+            if (current != null && !current.equalsIgnoringRenewal(old)) {
+                evChanged.raise(old, current);
+            }
+        }
+        for (var current : bySerial.values()) {
+            if (!before.containsKey(current.getSerial())) {
+                evAdded.raise(current);
+            }
+        }
+    }
+
+    @Override
+    public Object snapshot() {
+        return copyOf(bySlot, bySerial, byParent);
+    }
+
+    /** Installs a copy of the snapshot, replacing what the table entries re-raised by the string table restore built. */
+    @Override
+    public void restore(Object snapshot) {
+        var s = (State) snapshot;
+        var copy = copyOf(s.bySlot, s.bySerial, s.byParent);
+        bySlot = copy.bySlot;
+        bySerial.clear();
+        bySerial.putAll(copy.bySerial);
+        byParent.clear();
+        byParent.putAll(copy.byParent);
+    }
+
+    @Override
+    public RestoreOrder restoreOrder() {
+        return RestoreOrder.OTHER;
+    }
+
+    private record State(Modifier[] bySlot, Map<Integer, Modifier> bySerial, Map<Integer, List<Modifier>> byParent) {
+    }
+
+    private static State copyOf(Modifier[] bySlot, Map<Integer, Modifier> bySerial, Map<Integer, List<Modifier>> byParent) {
+        var parents = new HashMap<Integer, List<Modifier>>();
+        byParent.forEach((handle, list) -> parents.put(handle, new ArrayList<>(list)));
+        return new State(bySlot.clone(), new HashMap<>(bySerial), parents);
+    }
+
+    Modifier getInSlot(int slot) {
+        return slot < bySlot.length ? bySlot[slot] : null;
+    }
+
+    void put(Modifier modifier) {
+        var slot = modifier.getSlot();
+        var serial = modifier.getSerial();
+        var occupant = getInSlot(slot);
+        if (occupant != null && occupant.getSerial() == serial) {
+            replace(occupant, modifier);
+            if (!occupant.equalsIgnoringRenewal(modifier)) {
+                raiseChanged(occupant, modifier);
+            }
+            return;
+        }
+        if (occupant != null) {
+            remove(occupant);
+        }
+        var moved = bySerial.get(serial);
+        if (moved != null) {
+            remove(moved);
+        }
+        if (slot >= bySlot.length) {
+            bySlot = Arrays.copyOf(bySlot, Math.max(slot + 1, bySlot.length * 2));
+        }
+        bySlot[slot] = modifier;
+        bySerial.put(serial, modifier);
+        byParent.computeIfAbsent(modifier.getParent(), k -> new ArrayList<>()).add(modifier);
+        if (occupant != null) {
+            raiseRemoved(occupant);
+        }
+        if (moved != null) {
+            raiseChanged(moved, modifier);
+        } else {
+            raiseAdded(modifier);
+        }
+    }
+
+    void renew(Modifier modifier) {
+        replace(bySlot[modifier.getSlot()], modifier);
+    }
+
+    void clear(int slot) {
+        var old = getInSlot(slot);
+        if (old != null) {
+            remove(old);
+            raiseRemoved(old);
+        }
+    }
+
+    void truncate(int slotCount) {
+        var removed = new ArrayList<Modifier>();
+        for (var slot = bySlot.length - 1; slot >= slotCount; slot--) {
+            var old = bySlot[slot];
+            if (old != null) {
+                remove(old);
+                removed.add(old);
+            }
+        }
+        removed.forEach(this::raiseRemoved);
+    }
+
+    private void raiseAdded(Modifier modifier) {
+        if (!resetInProgress) {
+            evAdded.raise(modifier);
+        }
+    }
+
+    private void raiseChanged(Modifier previous, Modifier current) {
+        if (!resetInProgress) {
+            evChanged.raise(previous, current);
+        }
+    }
+
+    private void raiseRemoved(Modifier modifier) {
+        if (!resetInProgress) {
+            evRemoved.raise(modifier);
+        }
+    }
+
+    private void replace(Modifier old, Modifier modifier) {
+        bySlot[modifier.getSlot()] = modifier;
+        bySerial.put(modifier.getSerial(), modifier);
+        var list = byParent.get(old.getParent());
+        if (old.getParent() == modifier.getParent()) {
+            list.set(list.indexOf(old), modifier);
+        } else {
+            removeFromParent(old);
+            byParent.computeIfAbsent(modifier.getParent(), k -> new ArrayList<>()).add(modifier);
+        }
+    }
+
+    private void remove(Modifier old) {
+        bySlot[old.getSlot()] = null;
+        bySerial.remove(old.getSerial());
+        removeFromParent(old);
+    }
+
+    private void removeFromParent(Modifier old) {
+        var list = byParent.get(old.getParent());
+        list.remove(old);
+        if (list.isEmpty()) {
+            byParent.remove(old.getParent());
+        }
     }
 
 }

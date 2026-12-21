@@ -1,7 +1,10 @@
 /**
- * Dota 2 modifiers (buffs and debuffs).
+ * Modifiers (buffs and debuffs) of Dota 2 and Deadlock.
  *
- * <p>{@link skadistats.clarity.processor.modifiers.OnModifierTableEntry} fires when an entry of the
- * {@code "ActiveModifiers"} string table changes and passes the decoded protobuf entry.
+ * <p>{@link skadistats.clarity.processor.modifiers.Modifiers} keeps the active modifiers, built from the
+ * {@code "ActiveModifiers"} string table. {@link skadistats.clarity.processor.modifiers.OnModifierAdded},
+ * {@link skadistats.clarity.processor.modifiers.OnModifierChanged} and
+ * {@link skadistats.clarity.processor.modifiers.OnModifierRemoved} report their lifecycle;
+ * {@link skadistats.clarity.processor.modifiers.Modifier} describes one modifier.
  */
 package skadistats.clarity.processor.modifiers;

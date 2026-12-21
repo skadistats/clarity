@@ -48,18 +48,20 @@ the slot index and empty slots the state needs. Keeping it beside the new events
 path. The decoded message stays reachable through `Modifier.message()`, raw rewrites through
 `OnStringTableEntry("ActiveModifiers")`.
 
-**Split like string tables: one engine-neutral `Modifiers`, one emitter per entry format.** `StringTables` holds
-the state, the `S1`/`S2StringTableEmitter`s are chosen by engine through `@Provides(engine = ...)`. Modifiers follow
-the same pattern:
+**One engine-neutral `Modifiers`, one emitter per entry format.** Like `StringTables`, which is served by the
+`S1`/`S2StringTableEmitter` chosen by engine through `@Provides(engine = ...)`, `Modifiers` is served by an emitter
+chosen the same way. The usage marker points the other way: `Modifiers` carries `@ModifierEmitter` (it needs an
+emitter), the emitters provide it.
 - `Modifiers` (public, engine-neutral) owns everything a consumer sees and everything shared: the slot model and
   its state (`bySlot`, `bySerial`, `byParent`), the lookups, the three lifecycle events, seek handling and
   `SnapshotSupport`. It `@Provides({OnModifierAdded, OnModifierChanged, OnModifierRemoved, UsesModifiers})` and
   carries the internal feature marker `@ModifierEmitter`, which makes the runtime pull in an emitter for the
   replay's engine.
 - `DotaModifierEmitter` (`@Provides(value = ModifierEmitter.class, engine = {DOTA_S1, DOTA_S2})`) and
-  `DeadlockModifierEmitter` (`engine = DEADLOCK`), internal, on a small `BaseModifierEmitter`. An emitter listens
-  to `@OnStringTableEntry("ActiveModifiers")` and `@OnStringTableTruncated("ActiveModifiers")`, decodes the entry
-  with its message, builds the `Modifier` (on Dota with the name from `ModifierNames`), knows the tag of its renewal
+  `DeadlockModifierEmitter` (`engine = DEADLOCK`), internal, on a small `BaseModifierEmitter`. `BaseModifierEmitter`
+  holds the listeners for `@OnStringTableEntry("ActiveModifiers")`, `@OnStringTableTruncated("ActiveModifiers")` and
+  `@OnStringTableClear`, and the decode-with-hexdump handling. An emitter decodes the entry
+  with its message, builds the `Modifier` (on Dota with a lazy name lookup in `ModifierNames`), knows the tag of its renewal
   field, and hands `Modifiers` one of: slot i holds this ACTIVE modifier / slot i is empty / the table now has n
   slots. It keeps no state of its own.
 - On CS2 and CS:GO no emitter is provided, so a processor using modifier events or `@UsesModifiers` fails at setup
@@ -97,11 +99,16 @@ copy or builder, and a parse happens only for entries that really changed. Step 
 `Modifier` with the new renewal time; it is built from `old` plus the float read from the four bytes, without a
 full parse.
 
-**Names.** On Dota the emitter resolves them at creation from `ModifierNames` via `StringTables.forName`; kept on the `Modifier`, so
-REMOVED and later table changes cannot lose it. On Deadlock the name is `null` and the type id identifies the type.
+**Names.** On Dota the `Modifier` keeps its type id and a resolver and looks the name up in `ModifierNames` on the
+first `getName()` that finds one; the table can lag behind `ActiveModifiers` after a full packet seek, and the
+name stays once resolved. On Deadlock the name is `null` and the type id identifies the type.
 
-**Truncation.** The emitter forwards `@OnStringTableTruncated("ActiveModifiers")`; `Modifiers` ends the modifiers
-in slots ≥ the new count.
+**Truncation and clear.** The emitter forwards `@OnStringTableTruncated("ActiveModifiers")`; `Modifiers` ends the
+modifiers in slots ≥ the new count. `@OnStringTableClear` ends all modifiers.
+
+**One modifier per serial.** If an ACTIVE entry names a serial that is active in another slot, the modifier moves:
+it leaves the old slot and is reported as Changed. Full packet seeks re-raise entries in slot order and linear
+playback can rewrite slots in either order, so the old slot's entry may follow later.
 
 **Seeks.** Like `Entities`: on `ResetPhase.START` capture the active set (serial → `Modifier`) and suppress
 lifecycle events (state is still maintained); on `COMPLETE` diff the captured set against the current one and
@@ -130,5 +137,7 @@ expected to be no slower; a clarity-bench run checks it.
 
 ## Open Questions
 
-- Whether Dota S1 replays carry `ModifierNames` with the same indexing; answered while implementing, does not
-  change the design (name may be `null`).
+- Dota S1 replays carry `ActiveModifiers` (same `CDOTAModifierBuffTableEntry`, renewal in field 8) and
+  `ModifierNames` with the same indexing: on `271076032.dem` and `1697818230.dem` every added modifier has a name, the
+  state equals the table scan at every check, and no entry fails to parse. The S1 replays are part of
+  `ModifiersTest`.
