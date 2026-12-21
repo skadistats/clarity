@@ -1,6 +1,6 @@
 # Clarity Changelog
 
-## 5.1.0 (unreleased)
+## December 21, 2026: Version 5.1.0 released
 
 ### Breaking changes
 
