@@ -68,9 +68,11 @@ import java.util.function.Consumer;
  * {@link SnapshotSupport}, otherwise that state is not rolled back.</li>
  * </ul>
  *
- * <p><b>Seek events:</b> while a seek replays ticks up to and including the target, entity events,
- * {@code OnTickStart} and {@code OnTickEnd} are not raised, {@code CombatLog} entries of those ticks are dropped,
- * and {@link #getTick()} stays at the pre-seek tick until the seek completes. Message-level listeners
+ * <p><b>Seek events:</b> while a seek replays ticks up to and including the target, entity events are not raised,
+ * {@code OnTickStart} and {@code OnTickEnd} are not raised for the replayed ticks before the target,
+ * {@code CombatLog} entries of those ticks are dropped, and {@link #getTick()} stays at the pre-seek tick until the
+ * seek completes. At the {@code COMPLETE} reset phase the target tick is started ({@code OnTickStart}, and
+ * {@link #getTick()} is now the target); it ends normally ({@code OnTickEnd}) before the seek returns. Message-level listeners
  * ({@code OnMessage}, embedded messages, game events, user messages, temp entities, {@code OnStringTableEntry},
  * {@code OnPlayerInfo}) do see the packets of the replayed ticks. After the replay, at the {@code COMPLETE} reset
  * phase, the entities raise the differences between the pre-seek and the post-seek state (created, deleted,
