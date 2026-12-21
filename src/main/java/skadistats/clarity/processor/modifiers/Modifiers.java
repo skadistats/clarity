@@ -18,17 +18,19 @@ import java.util.Map;
 /**
  * The active modifiers (buffs and debuffs) of the replay, built from the {@code "ActiveModifiers"} string table, with
  * lookups by serial number and by parent entity and the lifecycle events {@link OnModifierAdded},
- * {@link OnModifierChanged} and {@link OnModifierRemoved}.
+ * {@link OnModifierChanged}, {@link OnModifierRenewed} and {@link OnModifierRemoved}.
  * <p>
  * The active modifiers are exactly the ACTIVE entries currently held in the slots of the table. A modifier stops
  * being active when its slot receives a REMOVED entry, another modifier or no data, or when the table is truncated.
  * Lifecycle changes are raised as {@link OnModifierAdded}, {@link OnModifierChanged} and
- * {@link OnModifierRemoved}; a pure renewal (only the time of last application differs) raises nothing.
+ * {@link OnModifierRemoved}; a pure renewal (only the time of last application differs) is raised as
+ * {@link OnModifierRenewed} instead of {@link OnModifierChanged}, so a consumer that mirrors the state also has the
+ * current time of last application.
  * <p>
  * During a seek no lifecycle event is raised between the start and the completion of the reset; at completion the
  * difference between the modifiers before and after the seek is raised: {@link OnModifierRemoved} first, then
- * {@link OnModifierChanged}, then {@link OnModifierAdded}. A modifier counts as changed if anything but its time of
- * last application differs.
+ * {@link OnModifierChanged}, then {@link OnModifierRenewed}, then {@link OnModifierAdded}. A modifier counts as
+ * changed if anything but its time of last application differs, and as renewed if only that time differs.
  * <p>
  * Available on Dota 2 (both engines) and Deadlock; on other engines (CS2, CS:GO) no emitter exists and a processor that needs it fails
  * during setup because no provider exists. Active when a processor declares {@link UsesModifiers} or listens to one
@@ -41,7 +43,7 @@ import java.util.Map;
  * {@code "ActiveModifiers"} content stored in full packets runs a few hundred ticks ahead of the replay stream; modifiers
  * that start or end in that window are already reflected, and the stream then replays their entries.
  */
-@Provides({OnModifierAdded.class, OnModifierChanged.class, OnModifierRemoved.class, UsesModifiers.class})
+@Provides({OnModifierAdded.class, OnModifierChanged.class, OnModifierRenewed.class, OnModifierRemoved.class, UsesModifiers.class})
 @ModifierEmitter
 public class Modifiers implements SnapshotSupport {
 
@@ -56,6 +58,8 @@ public class Modifiers implements SnapshotSupport {
     private OnModifierAdded.Event evAdded;
     @InsertEvent
     private OnModifierChanged.Event evChanged;
+    @InsertEvent
+    private OnModifierRenewed.Event evRenewed;
     @InsertEvent
     private OnModifierRemoved.Event evRemoved;
 
@@ -114,6 +118,17 @@ public class Modifiers implements SnapshotSupport {
                 evChanged.raise(old, current);
             }
         }
+        for (var old : before.values()) {
+            var current = bySerial.get(old.getSerial());
+            if (current == null || !current.equalsIgnoringRenewal(old)) {
+                continue;
+            }
+            if (renewalDiffers(old, current)) {
+                evRenewed.raise(old, current);
+            } else if (current != old) {
+                replace(current, old);
+            }
+        }
         for (var current : bySerial.values()) {
             if (!before.containsKey(current.getSerial())) {
                 evAdded.raise(current);
@@ -161,9 +176,12 @@ public class Modifiers implements SnapshotSupport {
         var serial = modifier.getSerial();
         var occupant = getInSlot(slot);
         if (occupant != null && occupant.getSerial() == serial) {
-            replace(occupant, modifier);
             if (!occupant.equalsIgnoringRenewal(modifier)) {
+                replace(occupant, modifier);
                 raiseChanged(occupant, modifier);
+            } else if (renewalDiffers(occupant, modifier)) {
+                replace(occupant, modifier);
+                raiseRenewed(occupant, modifier);
             }
             return;
         }
@@ -191,7 +209,13 @@ public class Modifiers implements SnapshotSupport {
     }
 
     void renew(Modifier modifier) {
-        replace(bySlot[modifier.getSlot()], modifier);
+        var old = bySlot[modifier.getSlot()];
+        replace(old, modifier);
+        raiseRenewed(old, modifier);
+    }
+
+    private static boolean renewalDiffers(Modifier a, Modifier b) {
+        return Float.floatToRawIntBits(a.getLastAppliedTime()) != Float.floatToRawIntBits(b.getLastAppliedTime());
     }
 
     void clear(int slot) {
@@ -223,6 +247,12 @@ public class Modifiers implements SnapshotSupport {
     private void raiseChanged(Modifier previous, Modifier current) {
         if (!resetInProgress) {
             evChanged.raise(previous, current);
+        }
+    }
+
+    private void raiseRenewed(Modifier previous, Modifier current) {
+        if (!resetInProgress && evRenewed.isListenedTo()) {
+            evRenewed.raise(previous, current);
         }
     }
 

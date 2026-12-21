@@ -14,10 +14,11 @@ fields.
   objects: serial number, type id, name where the replay provides one, parent, caster, ability, aura source,
   stacks, renewal time, duration and the full engine-specific entry message. Queryable as a whole, per parent
   entity and by serial number.
-- New events `OnModifierAdded`, `OnModifierChanged` and `OnModifierRemoved`.
+- New events `OnModifierAdded`, `OnModifierChanged`, `OnModifierRenewed` and `OnModifierRemoved`.
   - The active modifiers are exactly the ACTIVE entries currently in the table's slots, so Removed covers a REMOVED
     entry, an overwritten slot, a cleared slot and a truncated table; it carries the last known state.
-  - Changed is not raised for a pure renewal (only the renewal time differs) nor for a byte-identical rewrite.
+  - Changed is not raised for a pure renewal (only the renewal time differs) nor for a byte-identical rewrite;
+    a pure renewal raises Renewed, a byte-identical rewrite nothing.
 - `Modifiers` implements `SnapshotSupport`, so snapshot seeks restore the state exactly; after a full packet seek
   the state is as exact as the full packet's table (documented).
 - **BREAKING**: `OnModifierTableEntry` is removed. The decoded entry is available from the `Modifier`; a consumer

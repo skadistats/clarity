@@ -92,15 +92,31 @@ Clarity SHALL raise:
 - **modifier added** with the modifier, when a modifier becomes active;
 - **modifier changed** with the previous and the current modifier, when an active modifier's slot is rewritten
   with an ACTIVE entry of the same serial number in which a field other than the renewal time differs;
+- **modifier renewed** with the previous and the current modifier, when an active modifier's slot is rewritten
+  with an ACTIVE entry of the same serial number in which only the renewal time differs;
 - **modifier removed** with the last active state of the modifier, when a modifier stops being active.
 
-A rewrite in which only the renewal time differs (a renewal) or nothing differs SHALL update the modifier's
-state without raising an event. When one table entry ends one modifier and starts another, the removed event
+A rewrite in which only the renewal time differs (a renewal) SHALL update the modifier's state and raise modifier
+renewed, not modifier changed. A rewrite in which nothing differs SHALL leave the state untouched and raise no event. The modifier instance held in
+the state SHALL always be the instance passed as the current (or added) modifier in the most recent event raised for
+its serial number; a change of state without an event SHALL NOT replace the instance, also not at the completion of a
+seek, where the instance held before the seek is kept for every modifier for which no event is raised.
+When one table entry ends one modifier and starts another, the removed event
 SHALL be raised before the added event.
+
+#### Scenario: Rewrite without event keeps the instance
+- **WHEN** an active modifier's slot is rewritten with an entry that differs in nothing, or a seek completes with a
+  modifier that is active before and after and raises no event
+- **THEN** the modifier returned by lookups is the instance last passed to a listener for that serial number
 
 #### Scenario: Renewal
 - **WHEN** an active modifier's entry is rewritten with only a new renewal time
-- **THEN** no event is raised and the modifier's renewal time is the new one
+- **THEN** modifier renewed is raised with the previous and the current state, modifier changed is not raised, and
+  the modifier's renewal time is the new one
+
+#### Scenario: Identical rewrite
+- **WHEN** an active modifier's entry is rewritten with bytes identical to the stored entry
+- **THEN** no event is raised
 
 #### Scenario: Stack change
 - **WHEN** an active modifier's entry is rewritten with a different stack count
@@ -134,8 +150,9 @@ After a seek the modifier state SHALL be the state of the seek target as far as 
 mode it SHALL equal the state linear playback has at the target; in full packet mode it SHALL be built from the
 table the replay holds at the target. Modifier lifecycle events SHALL NOT be raised while a seek is in progress;
 when the seek completes, clarity SHALL raise modifier removed for modifiers active before and not after the seek,
-modifier changed for modifiers active in both whose fields other than the renewal time differ, and modifier added
-for modifiers active after and not before.
+modifier changed for modifiers active in both whose fields other than the renewal time differ, modifier renewed for
+modifiers active in both that differ only in the renewal time, and modifier added for modifiers active after and
+not before, in the order removed, changed, renewed, added.
 
 #### Scenario: Snapshot mode seek backwards
 - **WHEN** the runner is in snapshot mode and seeks backwards
@@ -143,5 +160,10 @@ for modifiers active after and not before.
 
 #### Scenario: Events after a seek
 - **WHEN** a seek completes
-- **THEN** a listener that applies the added, changed and removed events of the seek to its view of the modifiers
-  before the seek holds the active modifiers after the seek
+- **THEN** a listener that applies the added, changed, renewed and removed events of the seek to its view of the
+  modifiers before the seek holds the active modifiers after the seek, including their renewal times
+
+#### Scenario: Renewal-only difference after a seek
+- **WHEN** a modifier is active before and after a seek and only its renewal time differs
+- **THEN** modifier renewed is raised once for it at completion, after all modifier changed events and before any
+  modifier added event

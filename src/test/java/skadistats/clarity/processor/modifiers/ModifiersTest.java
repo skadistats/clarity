@@ -32,6 +32,7 @@ import java.util.function.UnaryOperator;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
@@ -121,7 +122,7 @@ public class ModifiersTest {
         final Format format;
         final Map<Integer, Modifier> mirror = new HashMap<>();
         final List<String> failures = new ArrayList<>();
-        int added, changed, removed, checks, maxActive, renewals, named;
+        int added, changed, renewed, removed, checks, maxActive, named;
 
         StateChecker(Format format) {
             this.format = format;
@@ -150,6 +151,21 @@ public class ModifiersTest {
             }
             if (!differsOutsideRenewal(format, previous, current)) {
                 failures.add("changed on renewal only " + current);
+            }
+        }
+
+        @OnModifierRenewed
+        public void onRenewed(Modifier previous, Modifier current) {
+            renewed++;
+            var seen = mirror.put(current.getSerial(), current);
+            if (seen == null || seen.getSlot() != previous.getSlot() || differsOutsideRenewal(format, seen, previous)) {
+                failures.add("renewed from unknown " + previous);
+            }
+            if (differsOutsideRenewal(format, previous, current)) {
+                failures.add("renewed with other change " + current);
+            }
+            if (Float.floatToRawIntBits(previous.getLastAppliedTime()) == Float.floatToRawIntBits(current.getLastAppliedTime())) {
+                failures.add("renewed without new time " + current);
             }
         }
 
@@ -200,10 +216,10 @@ public class ModifiersTest {
             assertEquals(mirror.keySet(), expected.keySet(), "mirror tick " + ctx.getTick());
             for (var m : modifiers.getAll()) {
                 var seen = mirror.get(m.getSerial());
-                if (seen != m) {
-                    renewals++;
-                }
+                assertSame(seen, modifiers.getBySerial(m.getSerial()), "mirror instance " + m);
                 assertFalse(differsOutsideRenewal(format, seen, m), "mirror " + m);
+                assertEquals(Float.floatToRawIntBits(seen.getLastAppliedTime()), Float.floatToRawIntBits(m.getLastAppliedTime()), "mirror renewal " + m);
+                assertEquals(seen.getBytes(), m.getBytes(), "mirror bytes " + m);
             }
             maxActive = Math.max(maxActive, expected.size());
         }
@@ -226,11 +242,11 @@ public class ModifiersTest {
         try (var source = new MappedFileSource(replay(name).toString())) {
             var checker = new StateChecker(format);
             new SimpleRunner(source).runWith(checker);
-            System.out.printf("modifiers %s: added=%d changed=%d removed=%d checks=%d maxActive=%d renewalsSeenAtChecks=%d namedAdded=%d%n",
-                    name, checker.added, checker.changed, checker.removed, checker.checks, checker.maxActive, checker.renewals, checker.named);
+            System.out.printf("modifiers %s: added=%d changed=%d renewed=%d removed=%d checks=%d maxActive=%d namedAdded=%d%n",
+                    name, checker.added, checker.changed, checker.renewed, checker.removed, checker.checks, checker.maxActive, checker.named);
             assertTrue(checker.failures.isEmpty(), checker.failures.toString());
             assertTrue(checker.checks > 10);
-            assertTrue(checker.added > 0 && checker.removed > 0);
+            assertTrue(checker.added > 0 && checker.removed > 0 && checker.renewed > 0);
         }
     }
 

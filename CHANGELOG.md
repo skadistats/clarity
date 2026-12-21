@@ -22,11 +22,14 @@
 * Modifier state: `Modifiers` keeps the active modifiers as immutable
   `Modifier` instances, with lookups `getAll()`, `getByParent(handle)` and
   `getBySerial(serial)`.
-* New events `OnModifierAdded`, `OnModifierChanged` and
-  `OnModifierRemoved`. A renewal (only the time of last application
-  differs) is not reported as a change.
+* New events `OnModifierAdded`, `OnModifierChanged`, `OnModifierRenewed`
+  and `OnModifierRemoved`. A renewal (only the time of last application
+  differs) is not reported as a change but as `OnModifierRenewed`, so a
+  consumer mirroring the state has the current `lastAppliedTime`; an
+  identical rewrite raises nothing.
 * Seeks: the modifier state takes part in seeks and snapshots. During a
-  seek no events are raised; on completion the difference is reported.
+  seek no events are raised; on completion the difference is reported
+  (removed, changed, renewed, added).
 * Deadlock is supported (`CModifierTableEntry`). Modifier names come from
   `ModifierNames` and exist on Dota only; on Deadlock `Modifier.getName()`
   is `null` and `getTypeId()` is the modifier subclass token.

@@ -43,6 +43,15 @@ public class ModifiersSlotTest {
                 return true;
             }
         });
+        inject("evRenewed", new OnModifierRenewed.Event() {
+            public void raise(Modifier previous, Modifier current) {
+                events.add("N" + current.getSerial() + "@" + current.getSlot());
+            }
+
+            public boolean isListenedTo() {
+                return true;
+            }
+        });
         inject("evRemoved", new OnModifierRemoved.Event() {
             public void raise(Modifier modifier) {
                 events.add("R" + modifier.getSerial() + "@" + modifier.getSlot());
@@ -142,14 +151,61 @@ public class ModifiersSlotTest {
     }
 
     @Test
-    public void renewalOnlyRewriteRaisesNothing() {
+    public void renewalOnlyRewriteRaisesOneRenewed() {
         modifiers.put(modifier(1, 3, 1f, 2));
         var renewed = modifier(1, 3, 9f, 2);
         modifiers.put(renewed);
-        assertEquals(events, List.of("A1@3"));
+        assertEquals(events, List.of("A1@3", "N1@3"));
         assertSame(modifiers.getBySerial(1), renewed);
         assertSame(modifiers.getInSlot(3), renewed);
         assertEquals(modifiers.getByParent(7), List.of(renewed));
+    }
+
+    @Test
+    public void identicalRewriteRaisesNothingAndKeepsInstance() {
+        var original = modifier(1, 3, 1f, 2);
+        modifiers.put(original);
+        modifiers.put(modifier(1, 3, 1f, 2));
+        assertEquals(events, List.of("A1@3"));
+        assertSame(modifiers.getBySerial(1), original);
+        assertSame(modifiers.getInSlot(3), original);
+        assertEquals(modifiers.getByParent(7), List.of(original));
+    }
+
+    @Test
+    public void noEventDifferenceAtCompleteKeepsPreSeekInstance() {
+        var kept = modifier(1, 3, 1f, 2);
+        var renewedBefore = modifier(2, 4, 1f, 2);
+        modifiers.put(kept);
+        modifiers.put(renewedBefore);
+        events.clear();
+        modifiers.onReset(null, ResetPhase.START);
+        modifiers.clear(3);
+        modifiers.put(modifier(1, 3, 1f, 2));
+        var renewed = modifier(2, 4, 9f, 2);
+        modifiers.put(renewed);
+        modifiers.onReset(null, ResetPhase.COMPLETE);
+        assertEquals(events, List.of("N2@4"));
+        assertSame(modifiers.getBySerial(1), kept);
+        assertSame(modifiers.getInSlot(3), kept);
+        assertEquals(new java.util.HashSet<>(modifiers.getByParent(7)), java.util.Set.of(kept, renewed));
+        assertSame(modifiers.getBySerial(2), renewed);
+    }
+
+    @Test
+    public void renewalDifferenceAtCompleteRaisesRenewed() {
+        modifiers.put(modifier(1, 3, 1f, 2));
+        modifiers.put(modifier(2, 4, 1f, 2));
+        modifiers.put(modifier(3, 5, 1f, 2));
+        events.clear();
+        modifiers.onReset(null, ResetPhase.START);
+        modifiers.put(modifier(1, 3, 9f, 2));
+        modifiers.put(modifier(2, 4, 1f, 2));
+        modifiers.put(modifier(3, 5, 9f, 3));
+        modifiers.put(modifier(4, 6, 1f, 2));
+        assertEquals(events, List.of());
+        modifiers.onReset(null, ResetPhase.COMPLETE);
+        assertEquals(events, List.of("C3@5>5", "N1@3", "A4@6"));
     }
 
     @Test
@@ -160,12 +216,12 @@ public class ModifiersSlotTest {
     }
 
     @Test
-    public void renewUpdatesStateWithoutEvent() {
+    public void renewUpdatesStateAndRaisesRenewed() {
         var original = modifier(1, 3, 1f, 2);
         modifiers.put(original);
         var renewed = original.renewed(5f, entry(1, 5f, 2));
         modifiers.renew(renewed);
-        assertEquals(events, List.of("A1@3"));
+        assertEquals(events, List.of("A1@3", "N1@3"));
         assertSame(modifiers.getBySerial(1), renewed);
         assertSame(modifiers.getInSlot(3), renewed);
         assertEquals(modifiers.getByParent(7), List.of(renewed));
@@ -209,13 +265,15 @@ public class ModifiersSlotTest {
     }
 
     @Test
-    public void renewalOnlyEntryThroughEmitterRaisesNothing() {
+    public void renewalOnlyEntryThroughEmitterRaisesRenewed() {
         var emitter = emitter();
         emitter.onTableEntry(null, 3, "k", ByteString.copyFrom(entry(1, 1f, 2)));
         emitter.onTableEntry(null, 3, "k", ByteString.copyFrom(entry(1, 9f, 2)));
-        assertEquals(events, List.of("A1@3"));
+        assertEquals(events, List.of("A1@3", "N1@3"));
         assertEquals(modifiers.getBySerial(1).getLastAppliedTime(), 9f);
+        emitter.onTableEntry(null, 3, "k", ByteString.copyFrom(entry(1, 9f, 2)));
+        assertEquals(events, List.of("A1@3", "N1@3"));
         emitter.onTableEntry(null, 3, "k", ByteString.copyFrom(entry(1, 9f, 3)));
-        assertEquals(events, List.of("A1@3", "C1@3>3"));
+        assertEquals(events, List.of("A1@3", "N1@3", "C1@3>3"));
     }
 }

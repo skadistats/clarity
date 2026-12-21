@@ -29,7 +29,7 @@
 ## 4. Seeks
 
 - [x] 4.1 Suppress lifecycle events between `ResetPhase.START` and `COMPLETE`; at `COMPLETE` raise Removed, Changed,
-      Added for the difference to the state captured at `START`
+      Renewed, Added for the difference to the state captured at `START`
 - [x] 4.2 Implement `SnapshotSupport` (group `OTHER`)
 
 ## 5. Tests
@@ -44,6 +44,18 @@
       reset start and completion; in snapshot mode `getAll()` equals linear playback at the target
 - [x] 5.4 Run on a Dota S1 replay; record whether `ModifierNames` resolves there
 - [x] 5.5 clarity-bench: parse with a modifier listener, before (`OnModifierTableEntry`) vs. after (lifecycle events)
+
+## 5b. Renewal event
+
+- [x] 5b.1 `OnModifierRenewed(previous, current)`, raised for a renewal-only rewrite whose renewal time differs;
+      provided by `Modifiers`; raised only if listened to; Changed keeps excluding renewals
+- [x] 5b.2 Seek: renewals suppressed during reset; at `COMPLETE` Renewed after Changed and before Added
+- [x] 5b.3 Tests: event mirror includes `lastAppliedTime` in linear and seek tests, slot tests for renewal,
+      identical rewrite, move during reset and renewal diff at `COMPLETE`
+- [x] 5b.4 `ControllableRunner` Javadoc: tick events of the target tick during a seek
+- [x] 5b.5 Instance invariant: the stored instance is the one of the last event for its serial; no-event rewrites
+      keep the old instance, `COMPLETE` restores the pre-seek instance for serials without event; mirror tests
+      assert identity with `getBySerial`
 
 ## 6. Docs and downstream
 

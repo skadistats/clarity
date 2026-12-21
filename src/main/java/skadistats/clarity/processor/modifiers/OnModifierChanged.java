@@ -12,7 +12,7 @@ import java.lang.annotation.Target;
 
 /**
  * Fires when the slot of an active modifier is rewritten with an ACTIVE entry of the same serial number in which
- * a field other than the renewal time differs. A pure renewal or an identical rewrite raises no event.
+ * a field other than the renewal time differs. A pure renewal raises {@link OnModifierRenewed}, an identical rewrite raises no event.
  *
  * <p>Handler signature: {@code void onX([Context ctx,] Modifier previous, Modifier current)}.
  *

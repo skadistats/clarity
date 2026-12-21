@@ -54,7 +54,7 @@ chosen the same way. The usage marker points the other way: `Modifiers` carries 
 emitter), the emitters provide it.
 - `Modifiers` (public, engine-neutral) owns everything a consumer sees and everything shared: the slot model and
   its state (`bySlot`, `bySerial`, `byParent`), the lookups, the three lifecycle events, seek handling and
-  `SnapshotSupport`. It `@Provides({OnModifierAdded, OnModifierChanged, OnModifierRemoved, UsesModifiers})` and
+  `SnapshotSupport`. It `@Provides({OnModifierAdded, OnModifierChanged, OnModifierRenewed, OnModifierRemoved, UsesModifiers})` and
   carries the internal feature marker `@ModifierEmitter`, which makes the runtime pull in an emitter for the
   replay's engine.
 - `DotaModifierEmitter` (`@Provides(value = ModifierEmitter.class, engine = {DOTA_S1, DOTA_S2})`) and
@@ -82,14 +82,16 @@ tested against a fresh scan of the live table.
 **Data structures.** `Modifier[] bySlot` (grown as needed), `Map<Integer, Modifier> bySerial`,
 `Map<Integer, List<Modifier>> byParent` (handle → modifiers, insertion order). `Modifier` is an immutable value
 built from the common fields, the decoded message, its serialized bytes and the resolved name; a change replaces
-the object in all three structures, so the `previous` passed to `OnModifierChanged` stays valid. Accessors on
+the object in all three structures, so the `previous` passed to `OnModifierChanged` and `OnModifierRenewed` stays valid. Accessors on
 `Modifiers`: `getAll()`, `getByParent(handle)`, `getBySerial(serial)`, read-only views.
 
 **Entry handling** (emitter and `Modifiers` together, per `ActiveModifiers` entry at slot i, with `old` the
 modifier in slot i):
 1. If `old` exists and the new bytes equal `old`'s bytes outside the renewal field: keep `old`'s identity and
-   fields, take the new renewal time, raise nothing (renewal or identical rewrite).
-2. Otherwise parse. If the entry is ACTIVE with `old`'s serial: replace and raise Changed.
+   fields, take the new renewal time, raise Renewed if the renewal time differs and nothing for an identical
+   rewrite.
+2. Otherwise parse. If the entry is ACTIVE with `old`'s serial: replace and raise Changed (also when the renewal
+   time differs too; Renewed means renewal only).
 3. Otherwise: if `old` exists, end it (Removed). If the entry is ACTIVE, create the modifier and raise Added.
    A REMOVED entry or an entry without data leaves slot i empty.
 
@@ -98,6 +100,12 @@ time exactly when their bytes are equal outside the renewal field (its tag plus 
 copy or builder, and a parse happens only for entries that really changed. Step 1 still has to produce a
 `Modifier` with the new renewal time; it is built from `old` plus the float read from the four bytes, without a
 full parse.
+
+**Renewals are their own event.** Renewals used to be swallowed silently, which left a consumer that mirrors the
+state from events with a stale `lastAppliedTime`. They are now reported as `OnModifierRenewed`, separate from
+Changed so that Changed keeps meaning that something besides the renewal time changed. `Renewed` is only raised if a
+listener exists, since renewals are by far the most frequent rewrite (85% of Deadlock rewrites). A seek raises
+Renewed for the modifiers whose renewal time differs from before the seek, so the mirror is current afterwards.
 
 **Names.** On Dota the `Modifier` keeps its type id and a resolver and looks the name up in `ModifierNames` on the
 first `getName()` that finds one; the table can lag behind `ActiveModifiers` after a full packet seek, and the
@@ -112,7 +120,8 @@ playback can rewrite slots in either order, so the old slot's entry may follow l
 
 **Seeks.** Like `Entities`: on `ResetPhase.START` capture the active set (serial → `Modifier`) and suppress
 lifecycle events (state is still maintained); on `COMPLETE` diff the captured set against the current one and
-raise Removed, then Changed (ignoring the renewal time), then Added. Because `RESET_START` precedes a snapshot
+raise Removed, then Changed (ignoring the renewal time), then Renewed (same serial and slot, equal except for a
+different renewal time), then Added. Because `RESET_START` precedes a snapshot
 restore, the suppression also covers the entries the restore re-raises. In full packet mode the state rebuilds
 from the re-raised entries after the truncation/clear; in snapshot mode `Modifiers` implements `SnapshotSupport` in
 group `OTHER`: `snapshot()` copies the three structures (the `Modifier` values are immutable and shared),

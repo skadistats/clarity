@@ -23,6 +23,7 @@ import java.util.TreeSet;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
 
@@ -105,6 +106,21 @@ public class ModifiersSeekTest {
             }
         }
 
+        @OnModifierRenewed
+        public void onRenewed(Modifier previous, Modifier current) {
+            log("N", current);
+            var seen = mirror.put(current.getSerial(), current);
+            if (seen == null || ModifiersTest.differsOutsideRenewal(format, seen, previous)) {
+                failures.add("renewed from unknown " + previous);
+            }
+            if (ModifiersTest.differsOutsideRenewal(format, previous, current)) {
+                failures.add("renewed with other change " + current);
+            }
+            if (Float.floatToRawIntBits(previous.getLastAppliedTime()) == Float.floatToRawIntBits(current.getLastAppliedTime())) {
+                failures.add("renewed without new time " + current);
+            }
+        }
+
         @OnModifierRemoved
         public void onRemoved(Modifier modifier) {
             log("R", modifier);
@@ -158,15 +174,16 @@ public class ModifiersSeekTest {
     private static void assertSeekEvents(ModifiersTest.Format format, List<String> events, Map<Integer, Modifier> before, Map<Integer, Modifier> after, String message) {
         var removed = new TreeSet<Integer>();
         var changed = new TreeSet<Integer>();
+        var renewed = new TreeSet<Integer>();
         var added = new TreeSet<Integer>();
         var lastRank = 0;
         for (var event : events) {
             var kind = event.charAt(0);
-            var rank = "RCA".indexOf(kind);
+            var rank = "RCNA".indexOf(kind);
             assertTrue(rank >= lastRank, message + " event order " + events);
             lastRank = rank;
             var serial = Integer.parseInt(event.substring(1));
-            var target = kind == 'R' ? removed : kind == 'C' ? changed : added;
+            var target = kind == 'R' ? removed : kind == 'C' ? changed : kind == 'N' ? renewed : added;
             assertTrue(target.add(serial), message + " serial raised twice " + event);
         }
         var expectedRemoved = new TreeSet<>(before.keySet());
@@ -174,14 +191,21 @@ public class ModifiersSeekTest {
         var expectedAdded = new TreeSet<>(after.keySet());
         expectedAdded.removeAll(before.keySet());
         var expectedChanged = new TreeSet<Integer>();
+        var expectedRenewed = new TreeSet<Integer>();
         for (var m : after.values()) {
             var old = before.get(m.getSerial());
-            if (old != null && ModifiersTest.differsOutsideRenewal(format, old, m)) {
+            if (old == null) {
+                continue;
+            }
+            if (ModifiersTest.differsOutsideRenewal(format, old, m)) {
                 expectedChanged.add(m.getSerial());
+            } else if (Float.floatToRawIntBits(old.getLastAppliedTime()) != Float.floatToRawIntBits(m.getLastAppliedTime())) {
+                expectedRenewed.add(m.getSerial());
             }
         }
         assertEquals(removed, expectedRemoved, message + " removed by seek");
         assertEquals(changed, expectedChanged, message + " changed by seek");
+        assertEquals(renewed, expectedRenewed, message + " renewed by seek");
         assertEquals(added, expectedAdded, message + " added by seek");
     }
 
@@ -245,7 +269,11 @@ public class ModifiersSeekTest {
                 assertSeekEvents(format, checker.seekEvents, checker.beforeSeek, current, message);
                 assertEquals(checker.mirror.keySet(), current.keySet(), message + " mirror");
                 for (var m : current.values()) {
-                    assertFalse(ModifiersTest.differsOutsideRenewal(format, checker.mirror.get(m.getSerial()), m), message + " mirror " + m);
+                    var mirrored = checker.mirror.get(m.getSerial());
+                    assertSame(mirrored, checker.modifiers.getBySerial(m.getSerial()), message + " mirror instance " + m);
+                    assertFalse(ModifiersTest.differsOutsideRenewal(format, mirrored, m), message + " mirror " + m);
+                    assertEquals(Float.floatToRawIntBits(mirrored.getLastAppliedTime()), Float.floatToRawIntBits(m.getLastAppliedTime()), message + " mirror renewal " + m);
+                    assertEquals(mirrored.getBytes(), m.getBytes(), message + " mirror bytes " + m);
                 }
                 if (snapshot) {
                     var reference = linear.states.get(target);
