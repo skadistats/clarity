@@ -223,10 +223,10 @@ public class ControllableRunner extends AbstractFileRunner {
     /**
      * Loop controller that serializes all loop control and reset-relevant-packet registration with the runner lock.
      */
-    public class LockingLoopController extends LoopController {
+    private class LockingLoopController extends LoopController {
 
         /** Internal. */
-        public LockingLoopController(Func controllerFunc) {
+        LockingLoopController(Func controllerFunc) {
             super(controllerFunc);
         }
 

@@ -1,4 +1,4 @@
-package skadistats.clarity.processor.reader;
+package skadistats.clarity.processor.runner;
 
 import skadistats.clarity.protobuf.ByteString;
 import skadistats.clarity.protobuf.GeneratedMessage;
@@ -15,10 +15,13 @@ import skadistats.clarity.io.bitstream.BitStream;
 import skadistats.clarity.logger.PrintfLoggerFactory;
 import skadistats.clarity.processor.packet.PacketReader;
 import skadistats.clarity.processor.packet.UsesPacketReader;
-import skadistats.clarity.processor.runner.Context;
-import skadistats.clarity.processor.runner.FileRunner;
-import skadistats.clarity.processor.runner.LoopController;
-import skadistats.clarity.processor.runner.OnInputSource;
+import skadistats.clarity.processor.reader.OnFullPacket;
+import skadistats.clarity.processor.reader.OnMessage;
+import skadistats.clarity.processor.reader.OnMessageContainer;
+import skadistats.clarity.processor.reader.OnPostEmbeddedMessage;
+import skadistats.clarity.processor.reader.OnReset;
+import skadistats.clarity.processor.reader.PacketInstance;
+import skadistats.clarity.processor.reader.ResetPhase;
 import skadistats.clarity.source.Source;
 import skadistats.clarity.wire.Packet;
 import skadistats.clarity.wire.shared.common.proto.CommonNetMessages;
@@ -40,7 +43,7 @@ import java.util.Set;
  */
 @Provides(value = {OnMessageContainer.class, OnMessage.class, OnPostEmbeddedMessage.class, OnReset.class, OnFullPacket.class}, runnerClass = {FileRunner.class})
 @UsesPacketReader
-public class InputSourceProcessor {
+class InputSourceProcessor {
 
     private static final Logger log = PrintfLoggerFactory.getLogger(LogChannel.runner);
 

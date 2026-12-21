@@ -135,7 +135,7 @@ The nested `Event` class for `OnMessage` SHALL maintain an internal partition ke
 
 The partition SHALL be populated at listener-registration time, not at dispatch time. Dispatch SHALL be O(1) in the number of listeners (a single map lookup followed by iteration over the matching bucket).
 
-The framework SHALL NOT maintain a separate `Event` instance per message class. The `evOnMessages` map (and equivalent for `OnPostEmbeddedMessage`) in `InputSourceProcessor` SHALL be removed.
+The framework SHALL NOT maintain a separate `Event` instance per message class. The `evOnMessages` map (and equivalent for `OnPostEmbeddedMessage`) in `InputSourceProcessor` (`processor.runner`) SHALL be removed.
 
 #### Scenario: Specific-class listener with matching message
 

@@ -21,7 +21,7 @@ import java.lang.annotation.Target;
 @Target(value = ElementType.METHOD)
 @UsagePointMarker(value = UsagePointType.EVENT_LISTENER)
 @GenerateEvent
-public @interface OnInputSource {
+@interface OnInputSource {
 
     /**
      * Listener signature; implemented by the runtime.

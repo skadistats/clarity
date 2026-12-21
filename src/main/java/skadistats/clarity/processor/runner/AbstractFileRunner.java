@@ -31,7 +31,7 @@ public abstract class AbstractFileRunner extends AbstractRunner implements FileR
     private OnTickEnd.Event evTickEnd;
 
     protected final Source source;
-    protected LoopController loopController;
+    LoopController loopController;
     protected S1EntityStateType s1EntityStateType = S1EntityStateType.FLAT;
     protected S2EntityStateType s2EntityStateType = S2EntityStateType.FLAT;
     protected S2FieldPathType s2FieldPathType = S2FieldPathType.LONG;

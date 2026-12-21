@@ -7,9 +7,9 @@ import java.io.IOException;
 /**
  * Internal: lets the runner steer the read loop (tick boundaries, seeking).
  */
-public class LoopController {
+class LoopController {
 
-    public enum Command {
+    enum Command {
         CONTINUE,
         BREAK,
         FALLTHROUGH,
@@ -23,16 +23,16 @@ public class LoopController {
         RESET_COMPLETE
     }
 
-    public interface Func {
+    interface Func {
         Command doLoopControl(int nextTickWithData, int offset) throws Exception;
     }
 
-    public LoopController(Func controllerFunc) {
+    LoopController(Func controllerFunc) {
         this.controllerFunc = controllerFunc;
     }
 
-    protected Func controllerFunc;
-    protected boolean syncTickSeen = false;
+    Func controllerFunc;
+    boolean syncTickSeen = false;
 
     public Command doLoopControl(int nextTickWithData, int offset) throws Exception {
         return controllerFunc.doLoopControl(nextTickWithData, offset);

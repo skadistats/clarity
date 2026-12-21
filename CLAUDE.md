@@ -50,7 +50,7 @@ Bottom-up:
   `EventGenerationProcessor`, `DecoderAnnotationProcessor`) — they
   index `@Provides`, validate listener signatures, and generate code
   at compile time so runtime avoids classpath scanning.
-- `InputSourceProcessor` — sits on top. Reads the replay source and
+- `InputSourceProcessor` (in `processor/runner/`, package-private) — sits on top. Reads the replay source and
   routes protobuf messages to subscribers.
 
 Two-tier routing — container messages (CDemoPacket, CDemoSendTables, …)

@@ -38,6 +38,10 @@
 * `EngineType.getExpectedFullPacketInterval()` is removed.
 * `ControllableRunner.ResetStep` is no longer public; it was an
   implementation detail of seeking.
+* `LoopController`, `OnInputSource`, `InputSourceProcessor` (moved to
+  `processor.runner`) and `ControllableRunner.LockingLoopController` are no
+  longer public, and `AbstractFileRunner.loopController` is no longer
+  protected; they were internals of the runners.
 
 ### Fixes
 

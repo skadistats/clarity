@@ -11,8 +11,8 @@
  * <p>{@link skadistats.clarity.processor.reader.OnTickStart} and {@link skadistats.clarity.processor.reader.OnTickEnd}
  * mark tick boundaries; their {@code synthetic} flag is {@code true} for ticks without replay data.
  * {@link skadistats.clarity.processor.reader.OnReset} reports the {@link skadistats.clarity.processor.reader.ResetPhase}s
- * of a reset, which happens when a runner seeks. {@code InputSourceProcessor} and
- * {@link skadistats.clarity.processor.reader.PacketInstance} are internals.
+ * of a reset, which happens when a runner seeks. {@link skadistats.clarity.processor.reader.PacketInstance}
+ * is an internal.
  *
  * <pre>{@code
  * @OnMessage(CommonNetMessages.CSVCMsg_PacketEntities.class)
