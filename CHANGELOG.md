@@ -36,10 +36,6 @@
 ### Breaking changes
 
 * `EngineType.getExpectedFullPacketInterval()` is removed.
-* `LoopController.Func.doLoopControl` and `LoopController.doLoopControl`
-  take the offset of the next packet as a second parameter:
-  `(int nextTickWithData, int offset)`. `LoopController` has a new method
-  `tracksResetPackets()`.
 * `ControllableRunner.ResetStep` is no longer public; it was an
   implementation detail of seeking.
 
@@ -105,6 +101,10 @@
 
 * `CDemoFullPacket` is no longer parsed when no listener needs it, and
   runners in snapshot mode do not index full packets.
+* Full packet seeks only scan the part of the replay that neither
+  playback nor an earlier scan has indexed. Backward seeks on CS:GO no
+  longer rescan the replay from the start, and a forward scan continues
+  where the last one stopped.
 
 ## December 10, 2026: Version 5.0.2 released
 
