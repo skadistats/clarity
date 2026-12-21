@@ -2,12 +2,26 @@
 
 ## 5.1.0 (unreleased)
 
+### Breaking changes
+
+* `EngineType.getExpectedFullPacketInterval()` is removed.
+* Internals of the runners are no longer public: `LoopController`,
+  `OnInputSource`, `InputSourceProcessor` (moved from `processor.reader`
+  to `processor.runner`), `ControllableRunner.LockingLoopController` and
+  `ControllableRunner.ResetStep`. `AbstractFileRunner.loopController` is
+  no longer protected.
+* `BaselineRegistry` (internal to `Entities`, though the class is public):
+  `getEntityBaselineState` and `updateEntityBaseline` take the class id of
+  the entity, and `clearEntity` is replaced by `clearEntityBaselines` and
+  `clearEntityAlternateBaselineIndex`.
+
 ### New features
 
 * Snapshot seek mode for `ControllableRunner`. `withSnapshotSeek(interval)`
   makes the runner snapshot the state of its processors during forward
-  playback (at the end of tick 0 and then every `interval` ticks) and
-  start every seek from the latest snapshot at or before the target.
+  playback (at the end of tick 0 and then every `interval` ticks). A seek
+  starts from the latest snapshot at or before the target, or from the
+  current state for a forward seek that does not pass a newer snapshot.
   Seeks then reproduce linear playback exactly; this was verified on
   Dota, CS2, Deadlock and CS:GO. Full packets are never used in this
   mode. A tick must be played once before a snapshot covers it, so a
@@ -17,13 +31,14 @@
   runner's lifetime, so one snapshot per 1800 ticks costs about 100 to
   270 MB for a full game.
 * `withFullPacketSeek()` selects the previous behaviour and stays the
-  default: seeks start from the last full packet before the target. It
-  is fast, but only as exact as the replay's full packets: measured
-  inexact on CS2 and Deadlock entities and on Dota and Deadlock string
-  tables. CS:GO replays have no full packets, so there every seek
-  backwards replays from the start of the replay: exact, but slow, and
-  the snapshot mode is the better choice for CS:GO. `Resources` cannot
-  be rebuilt from full packets, so its spawn group manifests can be
+  default: seeks start from the last full packet at or before the
+  target. It is fast, but only as exact as the replay's full packets:
+  measured inexact on CS2 and Deadlock entities and on Dota and Deadlock
+  string tables, and on old Dota replays it misses inactive entities.
+  CS:GO replays have no full packets, so there every seek backwards
+  replays from the start of the replay: exact, but slow, and the
+  snapshot mode is the better choice for CS:GO. `Resources` cannot be
+  rebuilt from full packets, so its spawn group manifests can be
   incomplete after a forward seek and stale after a backward seek. The
   mode is fixed before `runWith`.
 * `SnapshotSupport`: processors that keep state across ticks implement
@@ -31,56 +46,67 @@
   seeks roll their state back. `Entities`, the string tables,
   `Resources` and `PlayerInfo` do. Processors without it keep their
   state across a snapshot seek. See the interface's Javadoc for the
-  contract.
+  contract. A snapshot seek raises only the `START` and `COMPLETE` reset
+  phases (no `CLEAR`, `ACCUMULATE` or `APPLY`) and no
+  `OnStringTableCreated` or `OnStringTableClear`. `OnStringTableEntry` is
+  raised again for all entries of the restored string tables, and
+  `OnPlayerInfo` is raised with `null` for players that no longer exist.
+* `EntityState.vectorLengthPathIterator()` lists the paths of the vectors
+  that have a length. `fieldPathIterator()` does not list them. The length
+  is read with `getValueForFieldPath`.
 
-### Breaking changes
+### Performance
 
-* `EngineType.getExpectedFullPacketInterval()` is removed.
-* `ControllableRunner.ResetStep` is no longer public; it was an
-  implementation detail of seeking.
-* `LoopController`, `OnInputSource`, `InputSourceProcessor` (moved to
-  `processor.runner`) and `ControllableRunner.LockingLoopController` are no
-  longer public, and `AbstractFileRunner.loopController` is no longer
-  protected; they were internals of the runners.
+* `SimpleRunner` and `ControllableRunner` in snapshot mode no longer
+  parse `CDemoFullPacket` unless an `@OnFullPacket` listener exists, and
+  snapshot mode does not index full packets.
 
 ### Fixes
 
 * The seek completion diff (`StateDifferenceEvaluator`, used for the
   entity updates after a seek and for an entity recreate) no longer
   matches field paths below a polymorphic pointer that selects a
-  different serializer in the two states. Such leaves are reported as
-  deleted and added instead of changed, and their vectors are compared
-  against an empty vector instead of reading across states, which could
-  throw or read an unrelated field.
+  different serializer in the two states. Such leaves were reported as
+  changed and are now reported as deleted and added, as in linear
+  playback.
 * The entity updates a seek raises on completion did not announce
   changed vector lengths. A listener that follows vector lengths through
   `OnEntityUpdated` (for example `m_aPlayers` of the Dota team entity, or
   `m_hMyWeapons` of a CS2 pawn) kept the length from before the seek. The
-  length path is now listed in the update, in field path order as in
-  linear playback. `EntityState.vectorLengthPathIterator()` lists the
-  vector length paths, which `fieldPathIterator()` does not. The
-  `TREE_MAP` Source 2 state now keeps vector lengths too: `getInt`,
-  `getValueForFieldPath`, `captureChanged` and `applyFrom` carry them.
+  same diff runs when an entity is recreated in linear playback, so the
+  updates on seek completion and on a recreate now list the length paths,
+  and all updated paths are in field path order.
+  `StateDifferenceEvaluator.onPropertyChanged` also receives vector length
+  paths. The `TREE_MAP` Source 2 state now keeps vector lengths too:
+  `getInt`, `captureChanged` and `applyFrom` carry them, and `getObject`
+  and `getValueForFieldPath` return the length for a vector path (0 for an
+  unsized vector under a live parent) and the selected serializer for a
+  pointer path.
 * `Resources` no longer kills the runner thread on a full packet seek
   (`CNETMsg_SpawnGroup_ManifestUpdate for an unknown handle`,
-  `CNETMsg_SpawnGroup_Load for an already existing handle`, seen on Dota
-  since 5.0.2). It takes part in the reset: it keeps its state, a spawn
-  group load replaces an existing manifest and a manifest update for an
-  unknown handle is ignored while a seek replays. Linear playback still
-  fails on such messages.
+  `CNETMsg_SpawnGroup_Load for an already existing handle`, seen on
+  current Dota replays). It takes part in the reset: it keeps its state,
+  and only while a full packet seek replays (from `CLEAR` to `COMPLETE`)
+  a spawn group load replaces an existing manifest and a manifest update
+  for an unknown handle is ignored. Linear playback and snapshot seeks still
+  fail on such messages.
 * Full packet seeks scanned for full packets only up to 1800 ticks (plus
-  100) past the last one found. CS2 and Deadlock write them every 3840
-  ticks, so a seek into unindexed territory started from a much older
-  full packet, depending on seek order. The scan now runs to the target,
-  and the chosen full packet is the largest one at or below it. This
-  also fixes a `NullPointerException` on backward seeks in CS:GO replays.
+  100) past the last one found, and missed a full packet on the target
+  tick when another packet of that tick came first. CS2 and Deadlock
+  write them every 3840 ticks, so a seek into unindexed territory
+  started from a much older full packet, depending on seek order. The
+  scan now starts where playback or the previous scan stopped and runs
+  through the target tick, and the seek starts from the latest full
+  packet at or before the target. This also fixes a
+  `NullPointerException` on backward seeks in CS:GO replays.
 * Entities that are inactive and absent from the
   `non_transmitted_entities` of a `CSVCMsg_PacketEntities` are deleted,
-  as the game client does. Affects recent Dota, CS2 and Deadlock replays;
-  on Deadlock it removes entities that clarity kept after the client had
-  deleted them (63 in #351), so listeners receive additional, earlier
-  `OnEntityDeleted` events. With the field present the trailing deletion
-  list is not read; replays without it behave as before. Parse cost is
+  as the game client does. Applies to replays that carry the field
+  (recent Dota, CS2 and Deadlock); on Deadlock it removes entities that
+  clarity kept after the client had deleted them (63 in #351), so
+  listeners receive additional, earlier `OnEntityDeleted` events. With
+  the field present the trailing deletion list is not read; replays
+  without it behave as before. Parse cost is
   about 1 to 2 % higher.
 * Per-entity baselines (`update_baseline`) now survive deletes of the
   entity, are only used for a create of the same class and are cleared
@@ -90,25 +116,15 @@
   (#236, #284). 28 CS:GO replays that failed with
   `ArrayIndexOutOfBoundsException` or `Decoder id 26 has no decodeInto`
   now parse.
-* `OnTickEnd` was raised twice for the current tick after a seek of 0 to
-  5 ticks.
+* `OnTickEnd` was raised twice for the current tick after a forward
+  seek of 0 to 5 ticks.
 * `CombatLog` raised the entries of the whole replayed range at the seek
   target. Entries of replayed ticks and of the target tick are now
   dropped.
 * After a seek, entities that no longer exist were reported as left and
-  deleted while still flagged active and existent. This is also fixed for
-  full packet seeks.
+  deleted while still flagged active and existent.
 * `ControllableRunner.seek` and `setDemandedTick` throw
   `IllegalArgumentException` for a negative tick.
-
-### Performance
-
-* `CDemoFullPacket` is no longer parsed when no listener needs it, and
-  runners in snapshot mode do not index full packets.
-* Full packet seeks only scan the part of the replay that neither
-  playback nor an earlier scan has indexed. Backward seeks on CS:GO no
-  longer rescan the replay from the start, and a forward scan continues
-  where the last one stopped.
 
 ## December 10, 2026: Version 5.0.2 released
 

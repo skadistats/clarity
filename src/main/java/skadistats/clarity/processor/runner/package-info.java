@@ -43,7 +43,8 @@
  * </ul>
  *
  * <p>The {@code with*} methods of the file runners ({@code withEntityFilter}, {@code withS1EntityState},
- * {@code withS2EntityState}, {@code withS2FieldPath}) configure the run and must be called before {@code runWith}.
+ * {@code withS2EntityState}, {@code withS2FieldPath}) and, on the {@code ControllableRunner}, the seek mode
+ * ({@code withFullPacketSeek}, {@code withSnapshotSeek}) configure the run and must be called before {@code runWith}.
  * {@link skadistats.clarity.processor.runner.OnInit} is raised once after wiring, before any replay data is read.
  * {@code ExecutionModel}, {@code LoopController}, {@code OnInputSource} and {@code InputSourceProcessor} are internals.
  */
