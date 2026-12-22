@@ -3,7 +3,6 @@ package skadistats.clarity.event;
 import skadistats.clarity.processor.runner.Context;
 
 import java.lang.annotation.Annotation;
-import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 
 /**
@@ -41,8 +40,6 @@ public abstract sealed class AbstractInvocationPoint<A extends Annotation> exten
     public void bind(Context ctx) throws IllegalAccessException {
         log.debug("bind %s to context", method);
         try {
-            var lookup = MethodHandles.privateLookupIn(processorClass, MethodHandles.lookup());
-            var directHandle = lookup.unreflect(method);
             var processor = ctx.getProcessor(processorClass);
 
             if (this instanceof EventListener) {
@@ -54,7 +51,7 @@ public abstract sealed class AbstractInvocationPoint<A extends Annotation> exten
                     } else {
                         capturedArgs = new Object[] { processor };
                     }
-                    var sam = LmfBinder.bind(lookup, contract.listenerClass(), contract.listenerMethod(), directHandle, capturedArgs);
+                    var sam = LmfBinder.bind(processorClass, method, contract.listenerClass(), contract.listenerMethod(), capturedArgs);
                     ((EventListener<?>) this).setListenerSam(sam);
                 }
             }

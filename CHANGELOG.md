@@ -21,6 +21,10 @@
   ragdolls, chickens, planted C4) stayed alive until a later create reused
   their index or until the end of the replay. They are now deleted in the
   tick the server deletes them.
+* Memory leak in JVMs that parse many replays: every run defined new lambda
+  classes for all event listeners, which were never unloaded, until the JVM
+  ended with `OutOfMemoryError: Compressed class space`. The classes are now
+  created once per listener method and reused (#358, thanks to Howard Chung).
 
 ## December 21, 2026: Version 5.1.0 released
 
