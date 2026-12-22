@@ -44,6 +44,13 @@ public class GameEvent {
     }
 
     /**
+     * @return the descriptor of this event, with its keys
+     */
+    public GameEventDescriptor getDescriptor() {
+        return descriptor;
+    }
+
+    /**
      * @return the event name
      */
     public String getName() {

@@ -16,6 +16,11 @@
   a processor that needs modifiers now fails during setup with a
   missing-provider `ClarityException`.
 * Requires clarity-protobuf 7.2 (`CModifierTableEntry`).
+* With clarity-protobuf 7.2, the particle manager user message on Dota 2
+  Source 1 is delivered as `DOTAS1UserMessages.CDOTAUserMsg_ParticleManager`
+  instead of `DemoUserMessages.CUserMsg_ParticleManager`, whose wire types
+  did not match: `getParticleNameIndex()` was always 0. The index refers to
+  the string table `ParticleEffectNames`.
 
 ### New features
 
@@ -33,6 +38,11 @@
 * Deadlock is supported (`CModifierTableEntry`). Modifier names come from
   `ModifierNames` and exist on Dota only; on Deadlock `Modifier.getName()`
   is `null` and `getTypeId()` is the modifier subclass token.
+* `GameEvent.getDescriptor()` returns the descriptor of an event, with its
+  keys.
+* `CombatLogEntry.getTypeId()` returns the numeric combat log type. On
+  Source 1, `getType()` is `null` for a type the protobuf enum does not
+  know; the id is still available.
 
 ## 5.1.1 (unreleased)
 

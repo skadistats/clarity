@@ -13,6 +13,8 @@ import java.util.List;
  */
 public interface CombatLogEntry {
     boolean hasType();
+    /** @return the numeric combat log type, also for types that {@link #getType()} does not know */
+    int getTypeId();
     DOTACombatLog.DOTA_COMBATLOG_TYPES getType();
     boolean hasTargetName();
     String getTargetName();

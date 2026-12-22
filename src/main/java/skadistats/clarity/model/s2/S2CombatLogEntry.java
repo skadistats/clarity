@@ -26,6 +26,11 @@ public class S2CombatLogEntry implements CombatLogEntry {
     }
 
     @Override
+    public int getTypeId() {
+        return e.getType().getNumber();
+    }
+
+    @Override
     public DOTACombatLog.DOTA_COMBATLOG_TYPES getType() {
         return e.getType();
     }

@@ -30,8 +30,13 @@ public class S1CombatLogEntry implements CombatLogEntry {
     }
 
     @Override
+    public int getTypeId() {
+        return e.getProperty(indices.typeIdx);
+    }
+
+    @Override
     public DOTACombatLog.DOTA_COMBATLOG_TYPES getType() {
-        return DOTACombatLog.DOTA_COMBATLOG_TYPES.valueOf((int) e.getProperty(indices.typeIdx));
+        return DOTACombatLog.DOTA_COMBATLOG_TYPES.valueOf(getTypeId());
     }
 
     @Override
