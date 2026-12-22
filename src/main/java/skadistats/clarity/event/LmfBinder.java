@@ -2,13 +2,20 @@ package skadistats.clarity.event;
 
 import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Creates instances of an annotation's {@code Listener} interface from a handler method
  * using {@link LambdaMetafactory}.
+ * <p>
+ * The generated lambda factory {@link MethodHandle} is cached per distinct listener
+ * target/signature so repeated binds (e.g. across replay parses in a long-lived JVM)
+ * reuse the same generated {@code $$Lambda} class instead of leaking new classes into
+ * compressed class space.
  * <p>
  * Used by {@link AbstractInvocationPoint#bind(Context)}.
  *
@@ -16,6 +23,19 @@ import java.lang.reflect.Method;
  * @see EventListener
  */
 public class LmfBinder {
+
+    private record CacheKey(
+            Class<?> samClass,
+            Method samMethod,
+            Class<?> lookupClass,
+            Class<?> declaringClass,
+            String name,
+            MethodType implType,
+            int referenceKind,
+            MethodType factoryType
+    ) {}
+
+    private static final ConcurrentHashMap<CacheKey, MethodHandle> FACTORY_CACHE = new ConcurrentHashMap<>();
 
     /**
      * Creates an instance of {@code samClass} that captures the given arguments
@@ -46,15 +66,49 @@ public class LmfBinder {
         // message class vs GeneratedMessage), LMF generates the necessary downcast.
         var instantiatedMethodType = handleType.dropParameterTypes(0, capturedCount);
 
-        var callSite = LambdaMetafactory.metafactory(
-                lookup,
-                samMethod.getName(),
-                factoryType,
-                samMethodType,
-                directHandle,
-                instantiatedMethodType
+        MethodHandleInfo info;
+        try {
+            info = lookup.revealDirect(directHandle);
+        } catch (IllegalArgumentException e) {
+            var callSite = LambdaMetafactory.metafactory(
+                    lookup,
+                    samMethod.getName(),
+                    factoryType,
+                    samMethodType,
+                    directHandle,
+                    instantiatedMethodType
+            );
+            return callSite.getTarget().invokeWithArguments(capturedArgs);
+        }
+
+        var key = new CacheKey(
+                samClass,
+                samMethod,
+                lookup.lookupClass(),
+                info.getDeclaringClass(),
+                info.getName(),
+                info.getMethodType(),
+                info.getReferenceKind(),
+                factoryType
         );
-        return callSite.getTarget().invokeWithArguments(capturedArgs);
+
+        var factory = FACTORY_CACHE.get(key);
+        if (factory == null) {
+            var callSite = LambdaMetafactory.metafactory(
+                    lookup,
+                    samMethod.getName(),
+                    factoryType,
+                    samMethodType,
+                    directHandle,
+                    instantiatedMethodType
+            );
+            factory = callSite.getTarget();
+            var existing = FACTORY_CACHE.putIfAbsent(key, factory);
+            if (existing != null) {
+                factory = existing;
+            }
+        }
+        return factory.invokeWithArguments(capturedArgs);
     }
 
 }
