@@ -21,6 +21,10 @@
   instead of `DemoUserMessages.CUserMsg_ParticleManager`, whose wire types
   did not match: `getParticleNameIndex()` was always 0. The index refers to
   the string table `ParticleEffectNames`.
+* `EngineType.shouldHandleDeletions` and `FieldReader.readDeletions` are
+  replaced by `EngineType.readDeletions(BitStream, int[])`. The format of
+  the deletion list belongs to the engine, not the field reader (internal
+  API).
 
 ### New features
 
@@ -44,15 +48,6 @@
   Source 1, `getType()` is `null` for a type the protobuf enum does not
   know; the id is still available.
 
-## 5.1.1 (unreleased)
-
-### Breaking changes
-
-* `EngineType.shouldHandleDeletions` and `FieldReader.readDeletions` are
-  replaced by `EngineType.readDeletions(BitStream, int[])`. The format of
-  the deletion list belongs to the engine, not the field reader (internal
-  API).
-
 ### Fixes
 
 * After a backward seek a string table can be smaller than before.
@@ -69,6 +64,34 @@
   classes for all event listeners, which were never unloaded, until the JVM
   ended with `OutOfMemoryError: Compressed class space`. The classes are now
   created once per listener method and reused (#358, thanks to Howard Chung).
+
+### clarity-protobuf 7.2
+
+These changes also reach projects that stay on clarity 5.0 or 5.1, if their
+build picks the newest clarity-protobuf 7.x, as Maven does.
+
+* Synced with the current game versions: about 110 new fields and values,
+  among them many in the Dota match metadata, and new Deadlock messages.
+  `CDOTAUserMsg_InvalidCommand` and `CDOTAUserMsg_DismissAllStatPopups` are
+  now delivered on Dota 2 Source 2.
+* 35 fields that were `required` are `optional`, as in the games. A message
+  without such a field no longer fails to parse; use the `has` methods to
+  tell whether it is present.
+* `CMsgPlaceDecalEvent` has its current layout. Valve reused several field
+  numbers, so on current replays the old getters returned wrong values or
+  nothing. In replays from before about August 2025 the new getters are wrong
+  for the reused numbers.
+* Deadlock definitions follow the current game:
+  * `CMsgBulletImpact`: `getAbilityEhandle()`, `getImpactedEhandle()` and
+    `getShooterEhandle()` replace the entity index getters, and
+    `getImpactedBoneIndex()` replaces `getImpactedHitbox()`. In replays from
+    before about August 2025 the handle getters still return an entity index.
+  * `ChatMsgPingMarkerInfo`: the values 1 and 2 are swapped. Replays from
+    before about February 2025 show the wrong one of the two names.
+  * `PostProcessingGameStates`: 2 is `DoormanHotelVictim` and 3 is `Blinded`;
+    before about August 2025 they meant `Blinded` and `ShivPossessed`.
+  * `CCitadelUserMsg_PostProcessingAnim`: `getDelay()` replaces
+    `getStartTime()`. Old replays carry a game time there.
 
 ## December 21, 2026: Version 5.1.0 released
 

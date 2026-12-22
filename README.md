@@ -34,18 +34,18 @@ Depending on your project build, use one of the following.
 <dependency>
 	<groupId>com.skadistats</groupId>
 	<artifactId>clarity</artifactId>
-	<version>5.1.0</version>
+	<version>5.2.0</version>
 </dependency>
 ```
 
 ### Gradle (Groovy)
 ```
-    implementation group: 'com.skadistats', name: 'clarity', version: '5.1.0'
+    implementation group: 'com.skadistats', name: 'clarity', version: '5.2.0'
 ```
 
 ### Gradle (Kotlin)
 ```
-    implementation("com.skadistats:clarity:5.1.0")
+    implementation("com.skadistats:clarity:5.2.0")
 ```
 
 # Example Code
