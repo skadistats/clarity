@@ -3,7 +3,7 @@
 - [x] 1.1 clarity-protobuf: add Deadlock's `base_modifier.proto` (`CModifierTableEntry`, `MODIFIER_ENTRY_TYPE`) under
       `src/main/proto/deadlock/` following the existing Deadlock proto conventions (java package, outer class,
       imports of the common `networkbasetypes` for `CMsgVector`); build
-- [ ] 1.2 Release clarity-protobuf 7.2 (maintainer decision on timing); until then develop against the composite/local
+- [x] 1.2 Release clarity-protobuf 7.2 (maintainer decision on timing); until then develop against the composite/local
       build
 
 ## 2. Model and events
