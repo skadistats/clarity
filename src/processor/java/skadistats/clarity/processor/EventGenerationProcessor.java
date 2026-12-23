@@ -14,7 +14,6 @@ import com.palantir.javapoet.WildcardTypeName;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -32,7 +31,6 @@ import java.util.stream.Collectors;
  * Generates {@code *_Event} classes for annotations marked with {@code @GenerateEvent}.
  */
 @SupportedAnnotationTypes("*")
-@SupportedSourceVersion(SourceVersion.RELEASE_21)
 public class EventGenerationProcessor extends AbstractProcessor {
 
     private static final String GENERATE_EVENT = "skadistats.clarity.event.GenerateEvent";
@@ -40,6 +38,11 @@ public class EventGenerationProcessor extends AbstractProcessor {
     private static final ClassName EVENT_BASE = ClassName.get("skadistats.clarity.event", "Event");
     private static final ClassName EVENT_LISTENER = ClassName.get("skadistats.clarity.event", "EventListener");
     private static final ClassName RUNNER = ClassName.get("skadistats.clarity.processor.runner", "Runner");
+
+    @Override
+    public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+    }
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {

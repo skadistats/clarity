@@ -3,7 +3,6 @@ package skadistats.clarity.processor;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
@@ -18,12 +17,16 @@ import java.util.TreeSet;
  * names to {@code META-INF/clarity/providers.txt}.
  */
 @SupportedAnnotationTypes("skadistats.clarity.event.Provides")
-@SupportedSourceVersion(SourceVersion.RELEASE_21)
 public class ProvidesIndexProcessor extends AbstractProcessor {
 
     private static final String PROVIDES = "skadistats.clarity.event.Provides";
 
     private final TreeSet<String> providerClasses = new TreeSet<>();
+
+    @Override
+    public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+    }
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {

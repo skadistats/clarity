@@ -3,7 +3,6 @@ package skadistats.clarity.processor;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -24,11 +23,15 @@ import java.util.Set;
  * Mismatches become compile errors.
  */
 @SupportedAnnotationTypes("*")
-@SupportedSourceVersion(SourceVersion.RELEASE_21)
 public class ListenerValidationProcessor extends AbstractProcessor {
 
     private static final String USAGE_POINT_MARKER = "skadistats.clarity.event.UsagePointMarker";
     private static final String CONTEXT = "skadistats.clarity.processor.runner.Context";
+
+    @Override
+    public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+    }
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {

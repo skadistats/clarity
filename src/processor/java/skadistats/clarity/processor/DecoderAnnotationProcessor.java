@@ -10,7 +10,6 @@ import com.palantir.javapoet.TypeSpec;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -32,7 +31,6 @@ import java.util.regex.Pattern;
  * </ul>
  */
 @SupportedAnnotationTypes("skadistats.clarity.io.decoder.RegisterDecoder")
-@SupportedSourceVersion(SourceVersion.RELEASE_21)
 public class DecoderAnnotationProcessor extends AbstractProcessor {
 
     private static final String REGISTER_DECODER = "skadistats.clarity.io.decoder.RegisterDecoder";
@@ -44,6 +42,11 @@ public class DecoderAnnotationProcessor extends AbstractProcessor {
     private static final ClassName BITSTREAM_CLASS = ClassName.get("skadistats.clarity.io.bitstream", "BitStream");
 
     private static final Pattern UPPER_SNAKE = Pattern.compile("([a-z0-9])([A-Z])");
+
+    @Override
+    public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+    }
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {

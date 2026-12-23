@@ -1,5 +1,12 @@
 # Clarity Changelog
 
+## Unreleased
+
+### Fixes
+
+* The annotation processors no longer print "Supported source version
+  'RELEASE_21' ... less than -source" on JDKs newer than 21.
+
 ## December 23, 2026: Version 5.2.1 released
 
 ### Fixes
