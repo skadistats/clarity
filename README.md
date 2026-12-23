@@ -29,6 +29,11 @@ Clarity produces the following data you might be interested in from a replay. Ch
 
 Depending on your project build, use one of the following.
 
+Clarity comes with annotation processors. They check your listener methods at
+compile time, and they generate code your project needs if it has its own
+`@Provides` processors or its own events. Maven on JDK 23 or later and Gradle
+don't run them unless you configure them as shown.
+
 ### Maven
 ```XML
 <dependency>
@@ -38,14 +43,35 @@ Depending on your project build, use one of the following.
 </dependency>
 ```
 
+```XML
+<plugin>
+	<groupId>org.apache.maven.plugins</groupId>
+	<artifactId>maven-compiler-plugin</artifactId>
+	<configuration>
+		<annotationProcessorPaths>
+			<path>
+				<groupId>com.skadistats</groupId>
+				<artifactId>clarity</artifactId>
+				<version>5.2.1</version>
+			</path>
+		</annotationProcessorPaths>
+	</configuration>
+</plugin>
+```
+
+If you use other annotation processors, such as Lombok, list them there too:
+Maven then only runs the ones in this list.
+
 ### Gradle (Groovy)
 ```
     implementation group: 'com.skadistats', name: 'clarity', version: '5.2.1'
+    annotationProcessor group: 'com.skadistats', name: 'clarity', version: '5.2.1'
 ```
 
 ### Gradle (Kotlin)
 ```
     implementation("com.skadistats:clarity:5.2.1")
+    annotationProcessor("com.skadistats:clarity:5.2.1")
 ```
 
 # Example Code
