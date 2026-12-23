@@ -1,5 +1,16 @@
 # Clarity Changelog
 
+## December 23, 2026: Version 5.2.1 released
+
+### Fixes
+
+* Dota 2: replays of the current event mode could fail with "field path
+  component 3 cannot hold the value 256". The list of items a player can sell
+  back (`m_vecPlayerData[].m_vecItemsInSellback[]`) can have more than 256
+  entries. Component 3 of the packed field path now has 10 bits (highest
+  index 1023, was 255), taken from component 0 (now 510, was 1022) and
+  component 2 (now 1023, was 2047) (#357).
+
 ## December 22, 2026: Version 5.2.0 released
 
 ### Breaking changes
