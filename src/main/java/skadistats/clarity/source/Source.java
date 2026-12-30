@@ -160,16 +160,12 @@ public abstract class Source implements Closeable {
      * @throws IOException if there is not enough data or if no valid magic was found
      */
     public EngineType determineEngineType() throws IOException {
-        try {
-            var engineMagic = EngineMagic.magicForString(new String(readBytes(8)));
-            if (engineMagic == null) {
-                throw new IOException();
-            }
-            engineType = engineMagic.determineEngineType(this);
-            return engineType;
-        } catch (IOException e) {
+        var engineMagic = EngineMagic.magicForString(new String(readBytes(8)));
+        if (engineMagic == null) {
             throw new IOException("given stream does not seem to contain a valid replay");
         }
+        engineType = engineMagic.determineEngineType(this);
+        return engineType;
     }
 
     /**
